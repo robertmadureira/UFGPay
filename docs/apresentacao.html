@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UFG Pay — Apresentação Parte 3 (GCP Serverless)</title>
+<style>
+  :root {
+    --primary: #004b87;
+    --primary-dark: #002d62;
+    --accent: #ffb81c;
+    --green: #15803d;
+    --red: #b91c1c;
+    --orange: #c2410c;
+    --teal: #0f766e;
+    --text: #0f172a;
+    --muted: #475569;
+    --border: #cbd5e1;
+    --bg: #f8fafc;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: "Segoe UI", Arial, Helvetica, sans-serif;
+    background: #e2e8f0;
+    color: var(--text);
+    overflow: hidden;
+  }
+
+  /* ---------- Estrutura dos slides ---------- */
+  .deck { position: relative; width: 100vw; height: 100vh; }
+  .slide {
+    position: absolute; inset: 0;
+    display: none; flex-direction: column;
+    padding: 3.2vh 4.5vw 7vh;
+    background: #ffffff;
+  }
+  .slide.active { display: flex; animation: fade .25s ease; }
+  @keyframes fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+  .slide-header {
+    display: flex; align-items: baseline; justify-content: space-between;
+    border-bottom: 3px solid var(--primary);
+    padding-bottom: 1.2vh; margin-bottom: 2.2vh;
+  }
+  .slide-header h2 { font-size: 3.6vh; color: var(--primary-dark); font-weight: 800; }
+  .slide-header .tag { font-size: 1.7vh; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+  .content { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 1.8vh; }
+
+  h3 { font-size: 2.3vh; color: var(--primary); margin-bottom: .8vh; }
+  p, li { font-size: 2.1vh; line-height: 1.45; }
+  ul.clean { list-style: none; display: flex; flex-direction: column; gap: 1vh; }
+  ul.clean li::before { content: "▸ "; color: var(--primary); font-weight: 800; }
+  code { font-family: Consolas, "Courier New", monospace; background: #f1f5f9; padding: 0 .35em; border-radius: 4px; font-size: .92em; }
+  .muted { color: var(--muted); }
+
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 2vw; flex: 1; min-height: 0; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.5vw; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1.2vw; }
+
+  .card {
+    border: 1px solid var(--border); border-radius: 12px; padding: 1.8vh 1.2vw;
+    background: var(--bg);
+  }
+  .card.blue { border-left: 6px solid var(--primary); }
+  .card.green { border-left: 6px solid var(--green); }
+  .card.orange { border-left: 6px solid var(--orange); }
+  .card.red { border-left: 6px solid var(--red); }
+  .card.teal { border-left: 6px solid var(--teal); }
+  .card h4 { font-size: 2.1vh; margin-bottom: .6vh; color: var(--text); }
+  .card p, .card li { font-size: 1.8vh; }
+
+  .big-number { font-size: 6vh; font-weight: 900; color: var(--primary); line-height: 1; }
+  .badge {
+    display: inline-block; padding: .2vh .7vw; border-radius: 999px;
+    font-size: 1.5vh; font-weight: 700; background: #dbeafe; color: #1e3a8a;
+  }
+  .badge.green { background: #dcfce7; color: #14532d; }
+  .badge.red { background: #fee2e2; color: #7f1d1d; }
+  .badge.orange { background: #ffedd5; color: #7c2d12; }
+
+  /* ---------- Tabelas ---------- */
+  table.db { width: 100%; border-collapse: collapse; font-size: 1.6vh; }
+  table.db th { background: var(--primary); color: #fff; text-align: left; padding: .6vh .6vw; }
+  table.db td { border-bottom: 1px solid var(--border); padding: .5vh .6vw; vertical-align: top; }
+  table.db td:first-child { font-family: Consolas, monospace; font-weight: 700; white-space: nowrap; }
+  table.db tr:nth-child(even) td { background: #f8fafc; }
+  .db-title { display: flex; align-items: center; gap: .6vw; margin-bottom: .6vh; }
+  .db-title span.name { font-family: Consolas, monospace; font-weight: 800; font-size: 2vh; color: var(--green); }
+
+  pre.code {
+    background: #0f172a; color: #e2e8f0; border-radius: 10px;
+    padding: 1.6vh 1.2vw; font-family: Consolas, monospace; font-size: 1.6vh; line-height: 1.5;
+    overflow: hidden; white-space: pre;
+  }
+  pre.code .c { color: #94a3b8; }
+  pre.code .k { color: #fbbf24; font-weight: 700; }
+  pre.code .s { color: #86efac; }
+
+  /* ---------- Roteiro de demo ---------- */
+  .timeline { display: flex; flex-direction: column; gap: 1.1vh; }
+  .step {
+    display: grid; grid-template-columns: 9vw 1fr auto; align-items: center; gap: 1vw;
+    border: 1px solid var(--border); border-radius: 10px; padding: 1.1vh 1vw; background: #fff;
+  }
+  .step .time { font-weight: 900; color: var(--primary); font-size: 2vh; }
+  .step .what h4 { font-size: 2vh; }
+  .step .what p { font-size: 1.65vh; color: var(--muted); }
+  .step.done { opacity: .45; }
+  .step input[type=checkbox] { width: 2.4vh; height: 2.4vh; cursor: pointer; }
+
+  a.link-btn {
+    display: inline-flex; align-items: center; gap: .4vw;
+    padding: .8vh 1vw; border-radius: 8px; text-decoration: none;
+    background: var(--primary); color: #fff; font-weight: 700; font-size: 1.7vh;
+  }
+  a.link-btn.secondary { background: #fff; color: var(--primary); border: 1px solid var(--primary); }
+  a.link-btn:hover { filter: brightness(1.1); }
+  .links-row { display: flex; flex-wrap: wrap; gap: .8vw; }
+
+  .query {
+    display: flex; align-items: center; justify-content: space-between; gap: 1vw;
+    background: #0f172a; color: #e2e8f0; border-radius: 8px; padding: 1vh 1vw;
+    font-family: Consolas, monospace; font-size: 1.6vh;
+  }
+  .query button {
+    background: var(--accent); border: none; border-radius: 6px; padding: .5vh .8vw;
+    font-weight: 800; cursor: pointer; font-size: 1.5vh; white-space: nowrap;
+  }
+
+  /* ---------- Capa ---------- */
+  .cover {
+    background: linear-gradient(135deg, var(--primary-dark), var(--primary) 60%, #0d6efd);
+    color: #fff; justify-content: center; align-items: flex-start;
+  }
+  .cover h1 { font-size: 7.5vh; font-weight: 900; letter-spacing: -.02em; }
+  .cover h1 span { color: var(--accent); }
+  .cover .subtitle { font-size: 3vh; margin-top: 1.5vh; opacity: .95; max-width: 75vw; }
+  .cover .author { margin-top: 5vh; font-size: 2.3vh; line-height: 1.7; }
+  .cover .chips { display: flex; gap: .8vw; margin-top: 3vh; flex-wrap: wrap; }
+  .cover .chips span {
+    background: rgba(255,255,255,.15); border: 1px solid rgba(255,255,255,.35);
+    padding: .6vh 1vw; border-radius: 999px; font-size: 1.8vh; font-weight: 600;
+  }
+
+  /* ---------- Barra inferior (navegação + timer) ---------- */
+  .footer {
+    position: fixed; left: 0; right: 0; bottom: 0; height: 5.5vh;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 2vw; background: rgba(15,23,42,.92); color: #e2e8f0; z-index: 50;
+    font-size: 1.7vh;
+  }
+  .footer button {
+    background: transparent; color: #e2e8f0; border: 1px solid #475569;
+    border-radius: 6px; padding: .4vh .9vw; cursor: pointer; font-size: 1.7vh;
+  }
+  .footer button:hover { background: #1e293b; }
+  .progress { position: fixed; left: 0; bottom: 5.5vh; height: 4px; background: var(--accent); z-index: 51; transition: width .25s; }
+  .timer { font-family: Consolas, monospace; font-weight: 800; font-size: 2.2vh; padding: .3vh .8vw; border-radius: 6px; background: #14532d; }
+  .timer.warn { background: #a16207; }
+  .timer.danger { background: #b91c1c; animation: blink 1s infinite; }
+  @keyframes blink { 50% { opacity: .55; } }
+  .footer .center { display: flex; gap: .8vw; align-items: center; }
+
+  .notes {
+    position: fixed; right: 1.5vw; bottom: 7vh; width: 32vw; max-height: 40vh; overflow: auto;
+    background: #fffbeb; border: 2px solid var(--accent); border-radius: 10px; padding: 1.4vh 1vw;
+    font-size: 1.7vh; line-height: 1.45; z-index: 60; display: none; box-shadow: 0 10px 25px rgba(0,0,0,.2);
+  }
+  .notes.show { display: block; }
+  .notes strong { color: #92400e; }
+
+  svg text { font-family: "Segoe UI", Arial, sans-serif; }
+</style>
+</head>
+<body>
+
+<div class="deck" id="deck">
+
+  <!-- ===================== SLIDE 1 — CAPA ===================== -->
+  <section class="slide cover" data-notes="Apresentar-se rapidamente. Dizer que o sistema está rodando 100% em serviços gerenciados do GCP, sem nenhuma VM, e que ao final vamos derrubar um microsserviço ao vivo. (~30s)">
+    <div class="tag" style="font-size:2vh; opacity:.85; font-weight:700; letter-spacing:.08em;">SISTEMAS DISTRIBUÍDOS • PARTE 3</div>
+    <h1>UFG <span>Pay</span></h1>
+    <div class="subtitle">Carteira digital acadêmica em arquitetura de microsserviços, 100% em serviços gerenciados e serverless no Google Cloud Platform</div>
+    <div class="chips">
+      <span>☁️ Cloud Run (0 → 1)</span>
+      <span>🐘 Cloud SQL PostgreSQL 17</span>
+      <span>⚡ Memorystore Redis</span>
+      <span>📦 Artifact Registry</span>
+      <span>🛡️ Retries + Saga</span>
+      <span>🖥️ 0 VMs</span>
+    </div>
+    <div class="author">
+      <strong>Robert Gabriel da Costa Madureira</strong> — Matrícula 201907503<br>
+      Instituto de Informática — UFG • 03/12/2026
+    </div>
+  </section>
+
+  <!-- ===================== SLIDE 2 — PROBLEMA ===================== -->
+  <section class="slide" data-notes="Domínio do problema: pagamentos pequenos e frequentes no campus (RU R$ 4,00, xerox, lanchonete). Picos nos horários de refeição e ociosidade no resto do dia. (~1 min)">
+    <div class="slide-header"><h2>Domínio do Problema e Motivação</h2><span class="tag">Contexto de negócio</span></div>
+    <div class="content">
+      <div class="grid-3" style="flex:1; align-items:stretch;">
+        <div class="card blue" style="display:flex; flex-direction:column; gap:1.2vh;">
+          <h4>🍽️ Pagamentos acadêmicos fragmentados</h4>
+          <p>RU, reprografia, lanchonetes e taxas da biblioteca usam meios de pagamento diferentes, gerando filas nos horários de pico.</p>
+        </div>
+        <div class="card green" style="display:flex; flex-direction:column; gap:1.2vh;">
+          <h4>💳 Solução: UFG Pay</h4>
+          <ul class="clean">
+            <li>Carteira digital com recarga via PIX</li>
+            <li>Compra de vouchers (RU, xerox, lanchonete)</li>
+            <li>Extrato completo: entradas, gastos e estornos</li>
+          </ul>
+        </div>
+        <div class="card orange" style="display:flex; flex-direction:column; gap:1.2vh;">
+          <h4>📈 Perfil de carga</h4>
+          <p>Picos intensos próximos ao almoço e jantar; longos períodos ociosos no restante do dia.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== SLIDE 3 — ARQUITETURA ===================== -->
+  <section class="slide" data-notes="Percorrer o diagrama da esquerda para a direita: Navegador → Frontend → Gateway → 3 microsserviços gRPC → Cloud SQL. Destacar: Redis via VPC privada, comunicação gRPC direta Campus → Wallet (feedback do professor), Artifact Registry e Secret Manager. (~1,5 min)">
+    <div class="slide-header"><h2>Arquitetura na Nuvem (GCP)</h2><span class="tag">southamerica-east1 • 100% gerenciado</span></div>
+    <div class="content" style="align-items:center; justify-content:center;">
+      <svg viewBox="0 0 1180 560" style="width:100%; height:100%; max-height:76vh;" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1L10 5L0 9z" fill="#1e293b"/></marker>
+          <marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1L10 5L0 9z" fill="#004b87"/></marker>
+          <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1L10 5L0 9z" fill="#b91c1c"/></marker>
+          <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1L10 5L0 9z" fill="#15803d"/></marker>
+          <marker id="ao" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1L10 5L0 9z" fill="#c2410c"/></marker>
+        </defs>
+
+        <!-- Usuário -->
+        <rect x="10" y="230" width="135" height="90" rx="10" fill="#f8fafc" stroke="#1e293b" stroke-width="2"/>
+        <text x="77" y="262" font-size="16" font-weight="700" text-anchor="middle">🌐 Navegador</text>
+        <text x="77" y="284" font-size="13" text-anchor="middle" fill="#475569">Aluno / Servidor</text>
+        <text x="77" y="305" font-size="13" font-weight="700" text-anchor="middle" fill="#004b87">HTTPS</text>
+
+        <!-- GCP -->
+        <rect x="170" y="8" width="1000" height="545" rx="14" fill="#fcfdff" stroke="#004b87" stroke-width="2" stroke-dasharray="7,4"/>
+        <text x="190" y="34" font-size="16" font-weight="800" fill="#004b87">Google Cloud Platform — 0 VMs no Compute Engine</text>
+
+        <!-- AR + SM -->
+        <rect x="190" y="50" width="440" height="52" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.5"/>
+        <text x="410" y="72" font-size="15" font-weight="700" text-anchor="middle">📦 Artifact Registry</text>
+        <text x="410" y="92" font-size="12.5" text-anchor="middle" fill="#475569">5 imagens Docker multi-stage (frontend, gateway, user, wallet, campus)</text>
+        <rect x="650" y="50" width="500" height="52" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.5"/>
+        <text x="900" y="72" font-size="15" font-weight="700" text-anchor="middle">🔐 Secret Manager + Variáveis no painel do Cloud Run</text>
+        <text x="900" y="92" font-size="12.5" text-anchor="middle" fill="#475569">Chave JWT • senha do PostgreSQL • connection strings por serviço</text>
+
+        <!-- Cloud Run box -->
+        <rect x="190" y="150" width="620" height="390" rx="12" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.8"/>
+        <text x="205" y="174" font-size="15" font-weight="800" fill="#1e3a8a">Google Cloud Run — Serverless • HTTPS automático • min 0 / max 1</text>
+
+        <!-- Frontend -->
+        <rect x="205" y="215" width="150" height="120" rx="9" fill="#fff" stroke="#1e40af" stroke-width="1.8"/>
+        <text x="280" y="243" font-size="15" font-weight="800" text-anchor="middle">Frontend</text>
+        <text x="280" y="264" font-size="12.5" text-anchor="middle" fill="#334155">Angular 19 + Nginx</text>
+        <text x="280" y="284" font-size="12" text-anchor="middle" fill="#475569">Extrato • PIX • Chaos</text>
+        <text x="280" y="318" font-size="12" font-weight="700" text-anchor="middle" fill="#1e40af">0 → 1</text>
+
+        <!-- Gateway -->
+        <rect x="380" y="200" width="165" height="150" rx="9" fill="#fff" stroke="#1e40af" stroke-width="2"/>
+        <text x="462" y="228" font-size="15" font-weight="800" text-anchor="middle">API Gateway / BFF</text>
+        <text x="462" y="249" font-size="12.5" text-anchor="middle" fill="#334155">ASP.NET Core .NET 9</text>
+        <text x="462" y="270" font-size="12" text-anchor="middle" fill="#475569">JWT • FluentValidation</text>
+        <text x="462" y="289" font-size="12" text-anchor="middle" fill="#475569">Retry gRPC 3x</text>
+        <text x="462" y="308" font-size="12" text-anchor="middle" fill="#475569">Swagger • HTTP 503</text>
+        <text x="462" y="334" font-size="12" font-weight="700" text-anchor="middle" fill="#1e40af">0 → 1</text>
+
+        <!-- Microsserviços -->
+        <rect x="575" y="190" width="220" height="72" rx="9" fill="#fff" stroke="#0f766e" stroke-width="1.8"/>
+        <text x="685" y="215" font-size="15" font-weight="800" text-anchor="middle">UserService</text>
+        <text x="685" y="235" font-size="12.5" text-anchor="middle" fill="#334155">gRPC HTTP/2</text>
+        <text x="685" y="253" font-size="12" text-anchor="middle" fill="#0f766e">Cadastro • Login • BCrypt</text>
+
+        <rect x="575" y="282" width="220" height="72" rx="9" fill="#fff" stroke="#0f766e" stroke-width="1.8"/>
+        <text x="685" y="307" font-size="15" font-weight="800" text-anchor="middle">WalletService</text>
+        <text x="685" y="327" font-size="12.5" text-anchor="middle" fill="#334155">gRPC HTTP/2</text>
+        <text x="685" y="345" font-size="12" text-anchor="middle" fill="#0f766e">PIX • Débito • Estorno • Extrato</text>
+
+        <rect x="575" y="384" width="220" height="72" rx="9" fill="#fff" stroke="#0f766e" stroke-width="1.8"/>
+        <text x="685" y="409" font-size="15" font-weight="800" text-anchor="middle">CampusService</text>
+        <text x="685" y="429" font-size="12.5" text-anchor="middle" fill="#334155">gRPC HTTP/2</text>
+        <text x="685" y="447" font-size="12" text-anchor="middle" fill="#0f766e">Catálogo • Preço oficial • Saga</text>
+
+        <!-- Job -->
+        <rect x="205" y="474" width="590" height="52" rx="9" fill="#fff" stroke="#64748b" stroke-width="1.5"/>
+        <text x="500" y="497" font-size="14" font-weight="800" text-anchor="middle">Cloud Run Job — ufgpay-prod-db-init-job</text>
+        <text x="500" y="515" font-size="12" text-anchor="middle" fill="#475569">Migrações SQL + carga inicial real (cardápio do RU e serviços)</text>
+
+        <!-- VPC -->
+        <rect x="835" y="150" width="315" height="390" rx="12" fill="#f8fafc" stroke="#334155" stroke-width="1.8"/>
+        <text x="855" y="174" font-size="14.5" font-weight="800" text-anchor="start">VPC privada (Direct VPC Egress)</text>
+
+        <rect x="855" y="190" width="275" height="80" rx="9" fill="#fff7ed" stroke="#c2410c" stroke-width="1.8"/>
+        <text x="992" y="217" font-size="15" font-weight="800" text-anchor="middle" fill="#9a3412">⚡ Memorystore Redis 7.2</text>
+        <text x="992" y="238" font-size="12.5" text-anchor="middle" fill="#7c2d12">Catálogo 30 min • Saldo 60 s</text>
+        <text x="992" y="256" font-size="12.5" text-anchor="middle" fill="#7c2d12">Fallback quando serviço cai</text>
+
+        <rect x="855" y="290" width="275" height="236" rx="9" fill="#f0fdf4" stroke="#15803d" stroke-width="1.8"/>
+        <text x="992" y="316" font-size="15" font-weight="800" text-anchor="middle" fill="#14532d">🐘 Cloud SQL PostgreSQL 17</text>
+        <text x="992" y="336" font-size="12.5" text-anchor="middle" fill="#166534">Database-per-Service (IP privado)</text>
+        <rect x="875" y="350" width="235" height="46" rx="6" fill="#fff" stroke="#16a34a"/>
+        <text x="992" y="378" font-size="14" font-weight="700" text-anchor="middle">ufg_user_db</text>
+        <rect x="875" y="406" width="235" height="46" rx="6" fill="#fff" stroke="#16a34a"/>
+        <text x="992" y="434" font-size="14" font-weight="700" text-anchor="middle">ufg_wallet_db</text>
+        <rect x="875" y="462" width="235" height="46" rx="6" fill="#fff" stroke="#16a34a"/>
+        <text x="992" y="490" font-size="14" font-weight="700" text-anchor="middle">ufg_campus_db</text>
+
+        <!-- Setas -->
+        <line x1="145" y1="275" x2="203" y2="275" stroke="#1e293b" stroke-width="2.2" marker-end="url(#a)"/>
+        <line x1="355" y1="275" x2="378" y2="275" stroke="#1e293b" stroke-width="2.2" marker-end="url(#a)"/>
+        <path d="M462 200 L462 135 L1110 135 L1110 188" fill="none" stroke="#c2410c" stroke-width="2" marker-end="url(#ao)"/>
+        <rect x="640" y="124" width="180" height="20" rx="4" fill="#fcfdff"/>
+        <text x="730" y="139" font-size="12.5" font-weight="700" text-anchor="middle" fill="#9a3412">Cache-Aside / Fallback</text>
+        <line x1="545" y1="245" x2="573" y2="228" stroke="#004b87" stroke-width="2" marker-end="url(#ab)"/>
+        <line x1="545" y1="290" x2="573" y2="315" stroke="#004b87" stroke-width="2" marker-end="url(#ab)"/>
+        <line x1="545" y1="330" x2="573" y2="415" stroke="#004b87" stroke-width="2" marker-end="url(#ab)"/>
+        <line x1="685" y1="384" x2="685" y2="357" stroke="#b91c1c" stroke-width="2.6" marker-end="url(#ar)"/>
+        <text x="673" y="375" font-size="12" font-weight="800" text-anchor="end" fill="#b91c1c">gRPC Saga (débito/estorno)</text>
+        <path d="M795 226 L820 226 L820 373 L873 373" fill="none" stroke="#15803d" stroke-width="1.8" marker-end="url(#ag)"/>
+        <path d="M795 318 L812 318 L812 429 L873 429" fill="none" stroke="#15803d" stroke-width="1.8" marker-end="url(#ag)"/>
+        <path d="M795 420 L805 420 L805 485 L873 485" fill="none" stroke="#15803d" stroke-width="1.8" marker-end="url(#ag)"/>
+        <line x1="795" y1="500" x2="853" y2="500" stroke="#64748b" stroke-width="1.6" stroke-dasharray="5,3" marker-end="url(#a)"/>
+      </svg>
+    </div>
+  </section>
+
+  <!-- ===================== SLIDE 4 — BANCO DE DADOS ===================== -->
+  <section class="slide" data-notes="Database-per-Service: cada microsserviço só acessa a sua base. Destacar: senha_hash com BCrypt (nunca texto puro), valores em centavos BIGINT (sem float), CHECK saldo >= 0 no banco, tipo ESTORNO no ledger e preço oficial em servicos_campus. Dados reais — sem mocks. (~1,5 min)">
+    <div class="slide-header"><h2>Banco de Dados — Cloud SQL PostgreSQL 17</h2><span class="tag">Database-per-Service • persistência real</span></div>
+    <div class="content">
+      <div class="grid-3" style="flex:1; align-items:start;">
+        <div class="card green">
+          <div class="db-title"><span class="name">ufg_user_db</span><span class="badge">UserService</span></div>
+          <h4 style="font-size:1.8vh; margin:.6vh 0;">usuarios</h4>
+          <table class="db">
+            <tr><th>Coluna</th><th>Tipo / Regra</th></tr>
+            <tr><td>id</td><td>UUID PK</td></tr>
+            <tr><td>matricula</td><td>VARCHAR(20) UNIQUE</td></tr>
+            <tr><td>nome</td><td>VARCHAR(150)</td></tr>
+            <tr><td>email</td><td>VARCHAR(150) UNIQUE</td></tr>
+            <tr><td>senha_hash</td><td><strong>BCrypt</strong> (salt único)</td></tr>
+            <tr><td>tipo_vinculo</td><td>discente / docente…</td></tr>
+            <tr><td>ativo</td><td>BOOLEAN</td></tr>
+            <tr><td>criado_em</td><td>TIMESTAMPTZ</td></tr>
+          </table>
+        </div>
+
+        <div class="card green">
+          <div class="db-title"><span class="name">ufg_wallet_db</span><span class="badge">WalletService</span></div>
+          <h4 style="font-size:1.8vh; margin:.6vh 0;">contas</h4>
+          <table class="db">
+            <tr><th>Coluna</th><th>Tipo / Regra</th></tr>
+            <tr><td>user_id</td><td>UUID UNIQUE</td></tr>
+            <tr><td>saldo_centavos</td><td>BIGINT <strong>CHECK ≥ 0</strong></td></tr>
+            <tr><td>bloqueada</td><td>BOOLEAN</td></tr>
+          </table>
+          <h4 style="font-size:1.8vh; margin:1vh 0 .6vh;">transacoes (extrato / histórico)</h4>
+          <table class="db">
+            <tr><th>Coluna</th><th>Tipo / Regra</th></tr>
+            <tr><td>tipo</td><td><span class="badge green">DEPOSITO_PIX</span> <span class="badge">DEBITO_CONSUMO</span> <span class="badge orange">ESTORNO</span></td></tr>
+            <tr><td>valor_centavos</td><td>BIGINT</td></tr>
+            <tr><td>descricao</td><td>VARCHAR(255)</td></tr>
+            <tr><td>criado_em</td><td>TIMESTAMPTZ</td></tr>
+          </table>
+        </div>
+
+        <div class="card green">
+          <div class="db-title"><span class="name">ufg_campus_db</span><span class="badge">CampusService</span></div>
+          <h4 style="font-size:1.8vh; margin:.6vh 0;">estabelecimentos</h4>
+          <table class="db">
+            <tr><th>Coluna</th><th>Tipo</th></tr>
+            <tr><td>id</td><td>ru_samambaia, reprografia…</td></tr>
+            <tr><td>nome / categoria</td><td>VARCHAR</td></tr>
+          </table>
+          <h4 style="font-size:1.8vh; margin:1vh 0 .6vh;">servicos_campus</h4>
+          <table class="db">
+            <tr><td>preco_centavos</td><td><strong>Preço oficial</strong> (ex.: 400)</td></tr>
+          </table>
+          <h4 style="font-size:1.8vh; margin:1vh 0 .6vh;">pedidos_consumo</h4>
+          <table class="db">
+            <tr><td>codigo_voucher</td><td>UNIQUE</td></tr>
+            <tr><td>valor_centavos</td><td>BIGINT</td></tr>
+            <tr><td>status</td><td>CONFIRMADO…</td></tr>
+          </table>
+        </div>
+      </div>
+      <p class="muted" style="font-size:1.75vh;">💡 Valores sempre em <strong>centavos (BIGINT)</strong> — nenhum cálculo financeiro usa ponto flutuante. Schemas e carga inicial aplicados pelo <strong>Cloud Run Job</strong>.</p>
+    </div>
+  </section>
+
+  <!-- ===================== SLIDE 5 — DOCKER ===================== -->
+  <section class="slide" data-notes="Critério de 30%: Dockerfiles. Mostrar multi-stage (SDK só no build, runtime enxuto no final), cache de restore copiando só o .csproj primeiro, usuário não-root, .dockerignore. Frontend: Node só no build, Nginx no final, env.js gerado no boot com a URL do Gateway vinda da variável do Cloud Run. (~1 min)">
+    <div class="slide-header"><h2>Containerização — Dockerfiles Otimizados</h2><span class="tag">Multi-stage • Artifact Registry</span></div>
+    <div class="content">
+      <div class="grid-2">
+        <div style="display:flex; flex-direction:column; gap:1.2vh; min-height:0;">
+          <h3>Backend .NET 9 (Gateway + 3 microsserviços)</h3>
+<pre class="code"><span class="c"># Estágio 1: build com SDK completo</span>
+<span class="k">FROM</span> mcr.microsoft.com/dotnet/sdk:9.0 <span class="k">AS</span> build
+<span class="k">COPY</span> proto/ ./proto/
+<span class="k">COPY</span> .../UfgPay.Gateway.csproj ./...   <span class="c"># só o csproj</span>
+<span class="k">RUN</span>  dotnet restore                   <span class="c"># camada em cache</span>
+<span class="k">COPY</span> .../UfgPay.Gateway/ ./...
+<span class="k">RUN</span>  dotnet publish -c Release --no-restore
+
+<span class="c"># Estágio 2: apenas o runtime ASP.NET</span>
+<span class="k">FROM</span> mcr.microsoft.com/dotnet/aspnet:9.0 <span class="k">AS</span> final
+<span class="k">COPY</span> --from=build /app/publish .
+<span class="k">USER</span> $APP_UID                        <span class="c"># não-root</span>
+<span class="k">ENTRYPOINT</span> [<span class="s">"dotnet"</span>, <span class="s">"UfgPay.Gateway.dll"</span>]</pre>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:1.2vh; min-height:0;">
+          <h3>Frontend Angular 19 + Nginx</h3>
+<pre class="code"><span class="k">FROM</span> node:22-alpine <span class="k">AS</span> build
+<span class="k">RUN</span>  npm ci && npm run build
+
+<span class="k">FROM</span> nginx:1.27-alpine <span class="k">AS</span> final
+<span class="k">COPY</span> --from=build /app/dist/... /usr/share/nginx/html
+<span class="c"># env.js gerado no boot com API_GATEWAY_URL
+# vinda das variáveis do painel do Cloud Run</span></pre>
+          <div class="card blue">
+            <h4>Boas práticas aplicadas</h4>
+            <ul class="clean">
+              <li>SDK/Node <strong>somente no build</strong> → imagem final enxuta</li>
+              <li>Cache de dependências (restore/npm ci em camada separada)</li>
+              <li>Execução como <strong>usuário não-root</strong></li>
+              <li><code>.dockerignore</code> exclui bin, obj, node_modules, infra</li>
+              <li>Mesma imagem roda local (Compose) e no Cloud Run (<code>PORT</code>)</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== SLIDE 6 — RESILIÊNCIA ===================== -->
+  <section class="slide" data-notes="Explicar os 4 mecanismos e já anunciar que vamos demonstrar ao vivo os cenários 1 e 2 pelo botão Simular Resiliência. Mencionar que os dois feedbacks do professor foram resolvidos: preço vem do CampusService e o estorno agora é gRPC direto entre serviços. (~1,5 min)">
+    <div class="slide-header"><h2>Estratégia de Resiliência e Tolerância a Falhas</h2><span class="tag">Demonstração ao vivo</span></div>
+    <div class="content">
+      <div class="grid-2" style="grid-template-rows: 1fr 1fr;">
+        <div class="card blue">
+          <h4>🔁 1. Retries automáticos + timeouts</h4>
+          <p>Política nativa gRPC: <strong>3 tentativas</strong> com backoff exponencial (0,4 s → 0,8 s → 1,6 s) para <code>Unavailable</code> e <code>DeadlineExceeded</code>. EF Core com <code>EnableRetryOnFailure</code> no Cloud SQL.</p>
+        </div>
+        <div class="card orange">
+          <h4>🧊 2. Degradação graciosa (Redis)</h4>
+          <p>Se o <code>CampusService</code> cair, o catálogo do RU continua sendo servido pelo cache (<code>X-Cache: STALE-FALLBACK</code>). Compras são bloqueadas com segurança.</p>
+        </div>
+        <div class="card red">
+          <h4>↩️ 3. Saga com estorno via gRPC</h4>
+          <p>Cliente envia só o <code>servicoId</code>. O <code>CampusService</code> busca o <strong>preço oficial</strong>, debita no <code>WalletService</code> via gRPC e, se o voucher falhar, chama <code>RefundBalance</code> → registro <span class="badge orange">ESTORNO</span>.</p>
+        </div>
+        <div class="card teal">
+          <h4>🚦 4. HTTP 503 padronizado + Chaos Mode</h4>
+          <p>Falhas após os retries viram <code>503 Service Unavailable</code> (nunca 500 genérico). Botão <strong>“Simular Resiliência”</strong> no frontend liga/desliga quedas em tempo real.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== SLIDE 7 — FLUXO DO CHAOS MODE ===================== -->
+  <section class="slide" data-notes="Explicar em 40s: o botão Simular Resiliência manda POST /api/v1/chaos ao Gateway, que chama SetChaosState via gRPC nos microsserviços. Destacar a diferença: nos cenários 1 e 2 simulamos queda total (StatusCode.Unavailable); no cenário 3 os serviços estão de pé, mas simulamos falha NO MEIO da compra, depois do débito, para provar o estorno automático da Saga.">
+    <div class="slide-header"><h2>Chaos Mode — Fluxo e Diferença dos 3 Cenários</h2><span class="tag">Engenharia do caos ao vivo</span></div>
+    <div class="content">
+      <!-- Passo a passo detalhado do que SetChaosState faz -->
+      <div class="card blue" style="padding:1.4vh 1.2vw;">
+        <h4 style="margin-bottom:.9vh; color:var(--primary-dark);">Como funciona a RPC <code>SetChaosState</code> passo a passo</h4>
+        <div class="grid-4" style="gap:1vw;">
+          <div style="background:#fff; border:1px solid var(--border); border-radius:8px; padding:1vh .8vw;">
+            <div style="font-weight:800; color:var(--primary); font-size:1.65vh;">1. Botão no Frontend</div>
+            <p style="font-size:1.5vh; margin-top:.3vh; color:var(--muted);">Ao ativar um cenário, o Angular envia <code>POST /api/v1/chaos</code> com os 3 booleanos para o Gateway.</p>
+          </div>
+          <div style="background:#fff; border:1px solid var(--border); border-radius:8px; padding:1vh .8vw;">
+            <div style="font-weight:800; color:var(--primary); font-size:1.65vh;">2. Gateway → gRPC</div>
+            <p style="font-size:1.5vh; margin-top:.3vh; color:var(--muted);">O <code>ChaosController</code> repassa o comando chamando a RPC <code>SetChaosState</code> no <code>CampusService</code> e <code>WalletService</code>.</p>
+          </div>
+          <div style="background:#fff; border:1px solid var(--border); border-radius:8px; padding:1vh .8vw;">
+            <div style="font-weight:800; color:var(--primary); font-size:1.65vh;">3. Flags em memória</div>
+            <p style="font-size:1.5vh; margin-top:.3vh; color:var(--muted);"><code>SetChaosState</code> atualiza um <em>singleton</em> (<code>ChaosState</code>) sem matar o contêiner, permitindo restaurar com 1 clique.</p>
+          </div>
+          <div style="background:#fff; border:1px solid var(--border); border-radius:8px; padding:1vh .8vw;">
+            <div style="font-weight:800; color:var(--red); font-size:1.65vh;">4. Erro real na chamada</div>
+            <p style="font-size:1.5vh; margin-top:.3vh; color:var(--muted);">Cada operação (<code>ProcessOrder</code>, <code>DebitBalance</code>…) checa a flag: se ligada, lança <code>StatusCode.Unavailable</code> ou falha no voucher.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Comparativo dos 3 cenários -->
+      <div class="grid-3" style="flex:1; align-items:stretch;">
+        <div class="card red" style="display:flex; flex-direction:column; gap:1vh;">
+          <div><span class="badge red">QUEDA TOTAL</span></div>
+          <h4>1. Derrubar <code>CampusService</code></h4>
+          <p class="muted">Responde <code>StatusCode.Unavailable</code> como se o contêiner tivesse morrido.</p>
+          <ul class="clean" style="margin-top:.5vh;">
+            <li><strong>Catálogo RU:</strong> segue abrindo via <strong>Cache Redis</strong> (<em>fallback</em>)</li>
+            <li><strong>Compra:</strong> Gateway faz <strong>3 retries gRPC</strong> e retorna <strong>HTTP 503</strong> sem debitar nada</li>
+          </ul>
+        </div>
+
+        <div class="card orange" style="display:flex; flex-direction:column; gap:1vh;">
+          <div><span class="badge orange">QUEDA TOTAL</span></div>
+          <h4>2. Derrubar <code>WalletService</code></h4>
+          <p class="muted">Responde <code>StatusCode.Unavailable</code> — carteira fora do ar.</p>
+          <ul class="clean" style="margin-top:.5vh;">
+            <li><strong>Saldo:</strong> Dashboard lê do <strong>Cache Redis (60 s)</strong></li>
+            <li><strong>PIX / Compra:</strong> <strong>3 retries</strong> (<code>Gateway</code> e <code>Campus → Wallet</code>) → <strong>HTTP 503</strong> antes de emitir voucher</li>
+          </ul>
+        </div>
+
+        <div class="card teal" style="display:flex; flex-direction:column; gap:1vh;">
+          <div><span class="badge green">FALHA NO MEIO DA COMPRA</span></div>
+          <h4>3. Falha Pós-Débito (Saga)</h4>
+          <p class="muted"><strong>Serviços ficam de pé</strong>; a pane ocorre <em>após</em> debitar, ao gerar o voucher.</p>
+          <ul class="clean" style="margin-top:.5vh;">
+            <li><code>Campus</code> debita <strong>R$ 4,00</strong> via gRPC no <code>Wallet</code></li>
+            <li>Erro simulado no voucher → <code>catch</code> chama <code>RefundBalance</code> via gRPC</li>
+            <li>Extrato registra <strong>DEBITO (-4)</strong> + <strong>ESTORNO (+4)</strong></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== SLIDE 7 — LINKS DA DEMO ===================== -->
+  <section class="slide" data-notes="Slide de apoio: clicar nos botões para abrir as abas (abrem em nova aba). Ideal deixar todas abertas antes de começar.">
+    <div class="slide-header"><h2>Links da Demonstração</h2><span class="tag">Projeto ufgpay-prod-56698</span></div>
+    <div class="content">
+      <div class="card blue">
+        <h4>🌐 Aplicação (HTTPS público no Cloud Run)</h4>
+        <div class="links-row" style="margin-top:1vh;">
+          <a class="link-btn" target="_blank" href="https://ufgpay-prod-frontend-252322969692.southamerica-east1.run.app">Frontend Web</a>
+          <a class="link-btn" target="_blank" href="https://ufgpay-prod-frontend-252322969692.southamerica-east1.run.app/extrato">Tela de Extrato</a>
+          <a class="link-btn" target="_blank" href="https://ufgpay-prod-gateway-252322969692.southamerica-east1.run.app">API Gateway (Swagger)</a>
+          <a class="link-btn secondary" target="_blank" href="https://github.com/robertmadureira/UFGPay">Repositório GitHub</a>
+        </div>
+      </div>
+      <div class="card red">
+        <h4>🖥️ Comprovação da migração e serviços gerenciados</h4>
+        <div class="links-row" style="margin-top:1vh;">
+          <a class="link-btn" target="_blank" href="https://console.cloud.google.com/compute/instances?project=ufgpay-prod-56698">Compute Engine (0 VMs)</a>
+          <a class="link-btn" target="_blank" href="https://console.cloud.google.com/run?project=ufgpay-prod-56698">Cloud Run (5 serviços)</a>
+          <a class="link-btn" target="_blank" href="https://console.cloud.google.com/artifacts/docker/ufgpay-prod-56698/southamerica-east1/ufgpay-prod-docker-repo?project=ufgpay-prod-56698">Artifact Registry</a>
+          <a class="link-btn" target="_blank" href="https://console.cloud.google.com/run/jobs?project=ufgpay-prod-56698">Cloud Run Jobs</a>
+          <a class="link-btn secondary" target="_blank" href="https://console.cloud.google.com/security/secret-manager?project=ufgpay-prod-56698">Secret Manager</a>
+        </div>
+      </div>
+      <div class="card green">
+        <h4>🐘 Dados e cache</h4>
+        <div class="links-row" style="margin-top:1vh;">
+          <a class="link-btn" target="_blank" href="https://console.cloud.google.com/sql/instances/ufgpay-prod-postgres17/studio?project=ufgpay-prod-56698">Cloud SQL Studio</a>
+          <a class="link-btn" target="_blank" href="https://console.cloud.google.com/sql/instances/ufgpay-prod-postgres17/databases?project=ufgpay-prod-56698">3 Bases de Dados</a>
+          <a class="link-btn secondary" target="_blank" href="https://console.cloud.google.com/memorystore/redis/instances?project=ufgpay-prod-56698">Memorystore Redis</a>
+        </div>
+      </div>
+      <div class="card orange">
+        <h4>📜 Logs de execução</h4>
+        <div class="links-row" style="margin-top:1vh;">
+          <a class="link-btn" target="_blank" href="https://console.cloud.google.com/logs/query?project=ufgpay-prod-56698">Cloud Logging (Logs Explorer)</a>
+          <a class="link-btn secondary" target="_blank" href="https://github.com/robertmadureira/UFGPay/actions">GitHub Actions (CI/CD)</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== SLIDE 10 — SQL + LOGGING ===================== -->
+  <section class="slide" data-notes="Copiar as consultas com o botão e colar no Cloud SQL Studio / Logs Explorer. A senha do usuário ufgpay_app está no Secret Manager (ufgpay-prod-db-password) — não exibir na tela. No Logging, usar o filtro de CHAOS MODE logo após a demo de falha para mostrar as tentativas e o estorno.">
+    <div class="slide-header"><h2>Consultas de Comprovação</h2><span class="tag">Cloud SQL Studio • Cloud Logging</span></div>
+    <div class="content">
+      <div class="grid-2">
+        <div style="display:flex; flex-direction:column; gap:1vh;">
+          <h3>🐘 Cloud SQL Studio (usuário <code>ufgpay_app</code>)</h3>
+          <p class="muted" style="font-size:1.7vh;">ufg_user_db</p>
+          <div class="query"><span>SELECT matricula, nome, email, senha_hash FROM usuarios ORDER BY criado_em DESC;</span><button onclick="copyText(this)">Copiar</button></div>
+          <p class="muted" style="font-size:1.7vh;">ufg_wallet_db</p>
+          <div class="query"><span>SELECT tipo, valor_centavos, descricao, criado_em FROM transacoes ORDER BY criado_em DESC;</span><button onclick="copyText(this)">Copiar</button></div>
+          <div class="query"><span>SELECT user_id, saldo_centavos, atualizado_em FROM contas;</span><button onclick="copyText(this)">Copiar</button></div>
+          <p class="muted" style="font-size:1.7vh;">ufg_campus_db</p>
+          <div class="query"><span>SELECT codigo_voucher, valor_centavos, status, criado_em FROM pedidos_consumo ORDER BY criado_em DESC;</span><button onclick="copyText(this)">Copiar</button></div>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:1vh;">
+          <h3>📜 Cloud Logging (Logs Explorer)</h3>
+          <p class="muted" style="font-size:1.7vh;">Simulação de queda (Chaos Mode)</p>
+          <div class="query"><span>resource.type="cloud_run_revision" AND textPayload:"CHAOS MODE"</span><button onclick="copyText(this)">Copiar</button></div>
+          <p class="muted" style="font-size:1.7vh;">Tentativas automáticas (Retry gRPC no Gateway)</p>
+          <div class="query"><span>resource.type="cloud_run_revision" AND textPayload:"Resiliência gRPC"</span><button onclick="copyText(this)">Copiar</button></div>
+          <p class="muted" style="font-size:1.7vh;">Saga de estorno no WalletService</p>
+          <div class="query"><span>resource.type="cloud_run_revision" AND textPayload:"ESTORNO"</span><button onclick="copyText(this)">Copiar</button></div>
+          <p class="muted" style="font-size:1.7vh;">Todos os logs do Gateway</p>
+          <div class="query"><span>resource.labels.service_name="ufgpay-prod-gateway"</span><button onclick="copyText(this)">Copiar</button></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== SLIDE 11 — ENCERRAMENTO ===================== -->
+  <section class="slide cover" data-notes="Resumo final em 20 segundos e abrir para perguntas. Lembrar de restaurar o Chaos Mode.">
+    <h1>Obrigado!</h1>
+    <div class="subtitle">UFG Pay — microsserviços gRPC, 100% serverless no GCP, com persistência real e tolerância a falhas comprovada ao vivo.</div>
+    <div class="chips">
+      <span>✅ Frontend → Gateway → Microsserviços → Cloud SQL via HTTPS</span>
+      <span>✅ 0 VMs no Compute Engine</span>
+      <span>✅ Retries + Fallback + Saga</span>
+      <span>✅ Logs no Cloud Logging</span>
+    </div>
+    <div class="author">
+      <strong>Robert Gabriel da Costa Madureira</strong> — 201907503<br>
+      github.com/robertmadureira/UFGPay
+    </div>
+  </section>
+
+</div>
+
+<div class="progress" id="progress"></div>
+<div class="notes" id="notes"></div>
+
+<div class="footer">
+  <div>UFG Pay • Parte 3 • <span id="counter">1 / 10</span></div>
+  <div class="center">
+    <button onclick="go(-1)" title="Anterior (←)">◀</button>
+    <button onclick="go(1)" title="Próximo (→ / espaço)">▶</button>
+    <button onclick="toggleNotes()" title="Notas do apresentador (N)">📝 Notas</button>
+    <button onclick="toggleFullscreen()" title="Tela cheia (F)">⛶</button>
+  </div>
+  <div class="center">
+    <span class="timer" id="timer">15:00</span>
+    <button onclick="toggleTimer()" id="timerBtn" title="Iniciar/pausar (T)">▶ Iniciar</button>
+    <button onclick="resetTimer()" title="Zerar (R)">↺</button>
+  </div>
+</div>
+
+<script>
+  const slides = Array.from(document.querySelectorAll('.slide'));
+  const notesEl = document.getElementById('notes');
+  let current = 0;
+
+  function render() {
+    slides.forEach((s, i) => s.classList.toggle('active', i === current));
+    document.getElementById('counter').textContent = `${current + 1} / ${slides.length}`;
+    document.getElementById('progress').style.width = `${((current + 1) / slides.length) * 100}%`;
+    const n = slides[current].dataset.notes || '';
+    notesEl.innerHTML = `<strong>Notas — slide ${current + 1}:</strong><br>${n}`;
+    history.replaceState(null, '', `#${current + 1}`);
+  }
+  function go(delta) {
+    current = Math.min(slides.length - 1, Math.max(0, current + delta));
+    render();
+  }
+  function toggleNotes() { notesEl.classList.toggle('show'); }
+  function toggleFullscreen() {
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen();
+    else document.exitFullscreen();
+  }
+  function toggleStep(cb) { cb.closest('.step').classList.toggle('done', cb.checked); }
+  function copyText(btn) {
+    const text = btn.previousElementSibling.textContent;
+    navigator.clipboard.writeText(text).then(() => {
+      const old = btn.textContent; btn.textContent = 'Copiado!';
+      setTimeout(() => btn.textContent = old, 1200);
+    });
+  }
+
+  // ---------- Cronômetro regressivo de 15 minutos ----------
+  const TOTAL = 15 * 60;
+  let remaining = TOTAL, running = false, interval = null;
+  const timerEl = document.getElementById('timer');
+  const timerBtn = document.getElementById('timerBtn');
+
+  function paintTimer() {
+    const neg = remaining < 0;
+    const abs = Math.abs(remaining);
+    const m = String(Math.floor(abs / 60)).padStart(2, '0');
+    const s = String(abs % 60).padStart(2, '0');
+    timerEl.textContent = `${neg ? '-' : ''}${m}:${s}`;
+    timerEl.classList.toggle('warn', remaining <= 180 && remaining > 60);
+    timerEl.classList.toggle('danger', remaining <= 60);
+  }
+  function toggleTimer() {
+    running = !running;
+    timerBtn.textContent = running ? '⏸ Pausar' : '▶ Iniciar';
+    if (running) interval = setInterval(() => { remaining--; paintTimer(); }, 1000);
+    else clearInterval(interval);
+  }
+  function resetTimer() {
+    clearInterval(interval); running = false; remaining = TOTAL;
+    timerBtn.textContent = '▶ Iniciar'; paintTimer();
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (['ArrowRight', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); go(1); }
+    else if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); go(-1); }
+    else if (e.key === 'Home') { current = 0; render(); }
+    else if (e.key === 'End') { current = slides.length - 1; render(); }
+    else if (e.key.toLowerCase() === 'n') toggleNotes();
+    else if (e.key.toLowerCase() === 'f') toggleFullscreen();
+    else if (e.key.toLowerCase() === 't') toggleTimer();
+    else if (e.key.toLowerCase() === 'r') resetTimer();
+  });
+
+  const fromHash = parseInt(location.hash.replace('#', ''), 10);
+  if (!isNaN(fromHash) && fromHash >= 1 && fromHash <= slides.length) current = fromHash - 1;
+  render();
+  paintTimer();
+</script>
+</body>
+</html>
