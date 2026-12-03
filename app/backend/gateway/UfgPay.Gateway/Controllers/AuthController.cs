@@ -1,4 +1,5 @@
 using FluentValidation;
+using Grpc.Core;
 using Microsoft.AspNetCore.Mvc;
 using UfgPay.Gateway.Application.DTOs;
 using UfgPay.Gateway.Application.Interfaces;
@@ -34,13 +35,11 @@ public class AuthController : ControllerBase
         _logger = logger;
     }
 
-    /// <summary>
-    /// Autentica o usuário via credenciais institucionais e retorna token JWT.
-    /// </summary>
     [HttpPost("login")]
     [ProducesResponseType(typeof(AuthResponseDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> Login([FromBody] LoginRequest request)
     {
         _logger.LogInformation("[AuthController.Login] Tentativa de login para matrícula: {Matricula}", request.Matricula);
@@ -52,11 +51,13 @@ public class AuthController : ControllerBase
             return BadRequest(new { sucesso = false, erros = validationResult.Errors.Select(e => e.ErrorMessage) });
         }
 
-        var authResponse = await _userClient.AuthenticateAsync(new AuthRequest
-        {
-            Matricula = request.Matricula,
-            Senha = request.Senha
-        });
+        var authResponse = await _userClient.AuthenticateAsync(
+            new AuthRequest
+            {
+                Matricula = request.Matricula,
+                Senha = request.Senha
+            },
+            deadline: DateTime.UtcNow.AddSeconds(10));
 
         if (!authResponse.Sucesso || !Guid.TryParse(authResponse.UserId, out var userId))
         {
@@ -83,12 +84,10 @@ public class AuthController : ControllerBase
         ));
     }
 
-    /// <summary>
-    /// Cadastra um novo usuário acadêmico e inicializa sua carteira digital.
-    /// </summary>
     [HttpPost("register")]
     [ProducesResponseType(typeof(AuthResponseDto), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> Register([FromBody] RegisterRequest request)
     {
         _logger.LogInformation("[AuthController.Register] Registrando usuário. Matrícula: {Matricula}, Email: {Email}", request.Matricula, request.Email);
@@ -102,23 +101,24 @@ public class AuthController : ControllerBase
 
         try
         {
-            // 1. Cadastra no UserService via gRPC
-            var userResponse = await _userClient.RegisterAsync(new RegisterUserRequest
-            {
-                Matricula = request.Matricula,
-                Nome = request.Nome,
-                Email = request.Email,
-                Senha = request.Senha,
-                TipoVinculo = request.TipoVinculo
-            });
+            var userResponse = await _userClient.RegisterAsync(
+                new RegisterUserRequest
+                {
+                    Matricula = request.Matricula,
+                    Nome = request.Nome,
+                    Email = request.Email,
+                    Senha = request.Senha,
+                    TipoVinculo = request.TipoVinculo
+                },
+                deadline: DateTime.UtcNow.AddSeconds(10));
 
             var userId = Guid.Parse(userResponse.UserId);
 
-            // 2. Cria a carteira vinculada no WalletService via gRPC
             _logger.LogInformation("[AuthController.Register] Inicializando carteira para novo UserId: {UserId}", userId);
-            await _walletClient.CreateAccountAsync(new CreateAccountRequest { UserId = userId.ToString() });
+            await _walletClient.CreateAccountAsync(
+                new CreateAccountRequest { UserId = userId.ToString() },
+                deadline: DateTime.UtcNow.AddSeconds(10));
 
-            // 3. Emite o token JWT inicial
             var token = _jwtService.GenerateToken(
                 userId,
                 userResponse.Matricula,
@@ -138,7 +138,11 @@ public class AuthController : ControllerBase
                 Mensagem: "Usuário registrado e carteira criada com sucesso."
             ));
         }
-        catch (Grpc.Core.RpcException ex)
+        catch (RpcException ex) when (ex.StatusCode is StatusCode.Unavailable or StatusCode.DeadlineExceeded)
+        {
+            throw; // Delega para ExceptionHandlingMiddleware retornar 503 Service Unavailable
+        }
+        catch (RpcException ex)
         {
             _logger.LogError(ex, "[AuthController.Register] Erro gRPC durante registro");
             return BadRequest(new { sucesso = false, mensagem = ex.Status.Detail });

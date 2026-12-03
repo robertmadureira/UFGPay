@@ -17,3 +17,22 @@ export interface TopupPixResponsePayload {
   novoSaldoReais: number;
   transacaoId?: string;
 }
+
+export interface StatementItem {
+  id: string;
+  tipo: 'DEPOSITO_PIX' | 'DEBITO_CONSUMO' | 'ESTORNO' | string;
+  valorCentavos: number;
+  valorReais: number;
+  descricao: string;
+  criadoEm: string;
+}
+
+export interface WalletStatement {
+  userId: string;
+  saldoAtualCentavos: number;
+  saldoAtualReais: number;
+  totalDepositosReais: number;
+  totalGastosReais: number;
+  totalEstornosReais: number;
+  transacoes: StatementItem[];
+}

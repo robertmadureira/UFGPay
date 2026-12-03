@@ -1,0 +1,116 @@
+<div class="statement-wrapper container">
+  <header class="page-header">
+    <div>
+      <span class="eyebrow">Histórico Contábil em Nuvem</span>
+      <h2>Extrato Financeiro da Carteira</h2>
+      <p>Acompanhe todas as suas recargas via PIX, pagamentos no campus e eventuais estornos automáticos.</p>
+    </div>
+
+    <div class="header-actions">
+      <button class="btn btn-outline" (click)="onRefresh()" [disabled]="walletService.isStatementLoading()">
+        {{ walletService.isStatementLoading() ? 'Sincronizando...' : '↻ Atualizar Extrato' }}
+      </button>
+      <a routerLink="/pix" class="btn btn-primary">+ Nova Recarga Pix</a>
+    </div>
+  </header>
+
+  <!-- Cards Resumo -->
+  <section class="summary-grid">
+    <div class="summary-card card primary-card">
+      <span class="summary-label">Saldo Atual Disponível</span>
+      <strong class="summary-value">{{ walletService.statement()?.saldoAtualReais ?? walletService.balance()?.saldoReais ?? 0 | brlCurrency }}</strong>
+      <small>Persistido em ufg_wallet_db (PostgreSQL)</small>
+    </div>
+
+    <div class="summary-card card">
+      <span class="summary-label">Total de Entradas (PIX)</span>
+      <strong class="summary-value text-credit">+ {{ walletService.statement()?.totalDepositosReais ?? 0 | brlCurrency }}</strong>
+      <small>Créditos confirmados na carteira</small>
+    </div>
+
+    <div class="summary-card card">
+      <span class="summary-label">Total de Gastos (RU & Campus)</span>
+      <strong class="summary-value text-debit">- {{ walletService.statement()?.totalGastosReais ?? 0 | brlCurrency }}</strong>
+      <small>Vouchers e consumos acadêmicos</small>
+    </div>
+
+    @if ((walletService.statement()?.totalEstornosReais ?? 0) > 0) {
+      <div class="summary-card card refund-card">
+        <span class="summary-label">Estornos Automáticos (Saga)</span>
+        <strong class="summary-value text-refund">+ {{ walletService.statement()?.totalEstornosReais ?? 0 | brlCurrency }}</strong>
+        <small>Compensações de tolerância a falhas</small>
+      </div>
+    }
+  </section>
+
+  <!-- Filtros e Lista -->
+  <section class="transactions-section card">
+    <div class="filters-bar">
+      <div class="filter-pills">
+        <button class="pill" [class.active]="selectedFilter() === 'TODOS'" (click)="setFilter('TODOS')">
+          Todas ({{ walletService.statement()?.transacoes?.length || 0 }})
+        </button>
+        <button class="pill" [class.active]="selectedFilter() === 'DEPOSITO_PIX'" (click)="setFilter('DEPOSITO_PIX')">
+          Entradas PIX
+        </button>
+        <button class="pill" [class.active]="selectedFilter() === 'DEBITO_CONSUMO'" (click)="setFilter('DEBITO_CONSUMO')">
+          Gastos no Campus
+        </button>
+        <button class="pill" [class.active]="selectedFilter() === 'ESTORNO'" (click)="setFilter('ESTORNO')">
+          Estornos (Saga)
+        </button>
+      </div>
+    </div>
+
+    @if (walletService.isStatementLoading() && !walletService.statement()) {
+      <div class="empty-state">Carregando movimentações financeiras...</div>
+    } @else if (filteredTransactions().length === 0) {
+      <div class="empty-state">
+        <h4>Nenhuma movimentação encontrada para este filtro</h4>
+        <p>Realize uma recarga PIX ou adquira um voucher no catálogo do campus para visualizar seu histórico aqui.</p>
+      </div>
+    } @else {
+      <div class="tx-list">
+        @for (tx of filteredTransactions(); track tx.id) {
+          <div class="tx-row" [class.tx-refund-row]="tx.tipo === 'ESTORNO'">
+            <div class="tx-left">
+              <div class="tx-icon" [ngClass]="{
+                'icon-pix': tx.tipo === 'DEPOSITO_PIX',
+                'icon-debit': tx.tipo === 'DEBITO_CONSUMO',
+                'icon-refund': tx.tipo === 'ESTORNO'
+              }">
+                @if (tx.tipo === 'DEPOSITO_PIX') { ↓ }
+                @else if (tx.tipo === 'ESTORNO') { ↺ }
+                @else { ↑ }
+              </div>
+
+              <div class="tx-details">
+                <div class="tx-title-line">
+                  <span class="tx-desc">{{ tx.descricao }}</span>
+                  <span class="tx-badge" [ngClass]="{
+                    'badge-pix': tx.tipo === 'DEPOSITO_PIX',
+                    'badge-debit': tx.tipo === 'DEBITO_CONSUMO',
+                    'badge-refund': tx.tipo === 'ESTORNO'
+                  }">{{ getBadgeLabel(tx.tipo) }}</span>
+                </div>
+                <div class="tx-meta">
+                  <span>{{ tx.criadoEm | date:'dd/MM/yyyy HH:mm:ss' }}</span>
+                  <span>•</span>
+                  <span class="tx-id">ID: {{ tx.id.slice(0, 8) }}</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="tx-amount" [ngClass]="{
+              'text-credit': tx.tipo === 'DEPOSITO_PIX',
+              'text-debit': tx.tipo === 'DEBITO_CONSUMO',
+              'text-refund': tx.tipo === 'ESTORNO'
+            }">
+              {{ isCredit(tx.tipo) ? '+' : '-' }} {{ tx.valorReais | brlCurrency }}
+            </div>
+          </div>
+        }
+      </div>
+    }
+  </section>
+</div>

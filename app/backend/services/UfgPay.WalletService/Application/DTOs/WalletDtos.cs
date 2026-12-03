@@ -12,3 +12,17 @@ public record OperationResultDto(
     long NovoSaldoCentavos,
     Guid? TransacaoId = null
 );
+
+public record StatementItemDto(
+    Guid Id,
+    string Tipo,
+    long ValorCentavos,
+    string Descricao,
+    DateTime CriadoEm
+);
+
+public record StatementResultDto(
+    Guid UserId,
+    long SaldoAtualCentavos,
+    List<StatementItemDto> Transacoes
+);

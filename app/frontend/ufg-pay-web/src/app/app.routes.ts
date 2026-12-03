@@ -31,6 +31,11 @@ export const routes: Routes = [
     loadComponent: () => import('./features/campus/campus-catalog/campus-catalog.component').then(m => m.CampusCatalogComponent)
   },
   {
+    path: 'extrato',
+    canActivate: [authGuard],
+    loadComponent: () => import('./features/statement/statement.component').then(m => m.StatementComponent)
+  },
+  {
     path: '**',
     redirectTo: 'dashboard'
   }

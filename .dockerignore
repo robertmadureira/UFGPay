@@ -1,0 +1,15 @@
+**/.git
+**/.github
+**/.vs
+**/.vscode
+**/bin
+**/obj
+**/out
+**/publish
+**/node_modules
+**/.angular
+**/dist
+infra/
+docs/
+*.md
+docker-compose*.yml

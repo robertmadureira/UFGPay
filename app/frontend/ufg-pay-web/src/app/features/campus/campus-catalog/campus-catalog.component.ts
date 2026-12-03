@@ -1,6 +1,8 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { RouterModule } from '@angular/router';
 import { CampusService } from '../../../core/services/campus.service';
+import { WalletService } from '../../../core/services/wallet.service';
 import { CampusServiceItem } from '../../../core/models/campus.model';
 import { ServiceItemComponent } from '../components/service-item/service-item.component';
 import { VoucherCardComponent } from '../components/voucher-card/voucher-card.component';
@@ -9,12 +11,13 @@ import { NotificationService } from '../../../core/services/notification.service
 @Component({
   selector: 'app-campus-catalog',
   standalone: true,
-  imports: [CommonModule, ServiceItemComponent, VoucherCardComponent],
+  imports: [CommonModule, RouterModule, ServiceItemComponent, VoucherCardComponent],
   templateUrl: './campus-catalog.component.html',
   styleUrls: ['./campus-catalog.component.scss']
 })
 export class CampusCatalogComponent implements OnInit {
   public readonly campusService = inject(CampusService);
+  private readonly walletService = inject(WalletService);
   private readonly notificationService = inject(NotificationService);
 
   public readonly buyingServiceId = signal<string | null>(null);
@@ -28,8 +31,7 @@ export class CampusCatalogComponent implements OnInit {
     this.buyingServiceId.set(service.id);
 
     this.campusService.checkout({
-      servicoId: service.id,
-      valorCentavos: service.precoCentavos
+      servicoId: service.id
     }).subscribe({
       next: (res) => {
         this.buyingServiceId.set(null);
@@ -41,8 +43,11 @@ export class CampusCatalogComponent implements OnInit {
           this.notificationService.success('Voucher emitido com sucesso!');
         }
       },
-      error: () => {
+      error: (err) => {
         this.buyingServiceId.set(null);
+        if (err?.error?.estornoExecutado && err.error.novoSaldoCentavos !== undefined && err.error.novoSaldoReais !== undefined) {
+          this.walletService.updateBalanceManually(err.error.novoSaldoCentavos, err.error.novoSaldoReais);
+        }
       }
     });
   }

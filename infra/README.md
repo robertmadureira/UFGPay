@@ -1,143 +1,120 @@
-# ☁️ Infraestrutura como Código (Terraform) - Google Cloud Platform (GCP)
+# ☁️ Infraestrutura 100% Gerenciada (Terraform + Google Cloud Run)
 
-Este diretório contém a especificação de **Infraestrutura como Código (IaC)** com **Terraform**, manifestos de **Kubernetes (GKE)** e a pipeline de **CI/CD no GitHub Actions** para provisionar e publicar continuamente o ecossistema distribuído do **UFG Pay** no **Google Cloud Platform (GCP)**.
+Este diretório contém toda a especificação de **Infraestrutura como Código (IaC)** com **Terraform** e integração contínua no **GitHub Actions** para implantar o ecossistema distribuído **UFG Pay** usando exclusivamente **Serviços Gerenciados no Google Cloud Platform (GCP)** — **sem nenhuma VM clássica no Compute Engine**.
 
 ---
 
-## 🏛️ Recursos Provisionados no Google Cloud
+## 🏛️ Topologia 100% Gerenciada no GCP (`southamerica-east1`)
 
 ```mermaid
 flowchart TD
-    subgraph GCP["Google Cloud Platform (Região: southamerica-east1 / São Paulo)"]
-        subgraph EdgeLayer["Borda Global Anycast & CDN"]
-            CloudCDN["Google Cloud CDN + Global HTTP(S) LB\n(Equivalente ao CloudFront)\nIP Público Anycast"]
-            GCSBucket[("Google Cloud Storage (GCS)\nBucket Estático SPA Angular\n(Equivalente ao AWS S3)")]
+    subgraph GCP["Google Cloud Platform (São Paulo - southamerica-east1)"]
+        subgraph Serverless["Google Cloud Run (Escala Automática 0 a 1 • HTTPS Gerenciado)"]
+            Front["ufgpay-prod-frontend\n(SPA Angular 19 + Nginx)\nHTTPS Público .run.app\nmin: 0 | max: 1"]
+            GW["ufgpay-prod-gateway\n(ASP.NET Core .NET 9 REST/BFF)\nJWT • Retries gRPC • Swagger\nHTTPS Público .run.app\nmin: 0 | max: 1"]
+            UserSvc["ufgpay-prod-user-service\n(.NET 9 gRPC h2c)\nIdentidade & BCrypt\nmin: 0 | max: 1"]
+            WalletSvc["ufgpay-prod-wallet-service\n(.NET 9 gRPC h2c)\nCarteira, PIX, Extrato & Estorno\nmin: 0 | max: 1"]
+            CampusSvc["ufgpay-prod-campus-service\n(.NET 9 gRPC h2c)\nCatálogo RU & Saga Checkout\nmin: 0 | max: 1"]
+            DbJob["ufgpay-prod-db-init-job\n(Cloud Run Job)\nMigrations & Seed SQL"]
         end
 
-        subgraph Net["Rede VPC Isolada (ufgpay-prod-vpc)"]
-            Subnet["Subnet da Aplicação (10.10.0.0/20)\n+ GKE Pods (10.20.0.0/16)\n+ GKE Services (10.30.0.0/20)"]
-            Router["Cloud Router & Cloud NAT\n(Saída segura para a internet)"]
-
-            subgraph Compute["Orquestração de Contêineres"]
-                GKE["GKE Autopilot Cluster\n(Nós Privados + Workload Identity)\nGateway • UserService • WalletService • CampusService"]
-            end
-
-            subgraph DataServices["Serviços Gerenciados Privados (VPC Peering)"]
-                SQL[("Cloud SQL PostgreSQL 17\n(IP Privado)\n- ufg_user_db\n- ufg_wallet_db\n- ufg_campus_db")]
-                Redis[("Cloud Memorystore for Redis 7.2\n(IP Privado / Low Latency)\nCache de Saldo e Catálogo")]
-            end
+        subgraph PrivateVPC["Rede VPC Isolada (Direct VPC Egress - Zero VMs)"]
+            SQL[("Cloud SQL PostgreSQL 17\nIP Privado\n• ufg_user_db\n• ufg_wallet_db\n• ufg_campus_db")]
+            Redis[("Cloud Memorystore Redis 7.2\nIP Privado\nCache Catálogo (30m) & Saldo (60s)")]
         end
 
-        AR["Artifact Registry\n(ufgpay-prod-docker-repo)\nImagens Docker Privadas"]
-        SM["Secret Manager\n- Senha DB (PostgreSQL)\n- Chave Secreta JWT (64-byte)"]
-        IAM["IAM & Service Accounts\n(Menor Privilégio / Workload Identity)"]
+        AR["Google Artifact Registry\n(ufgpay-prod-docker-repo)\n5 Imagens Otimizadas"]
+        SM["Google Secret Manager\nDB Password • JWT Secret • DB Connections"]
     end
 
-    CloudCDN --> GCSBucket
-    GKE -->|gRPC / HTTP| SQL
-    GKE -->|Cache-Aside| Redis
-    GKE -->|Leitura de Imagens| AR
-    GKE -->|Injeção de Segredos| SM
+    Front -->|"HTTPS REST"| GW
+    GW <-->|"Cache-Aside"| Redis
+    GW -->|"gRPC TLS + Auto-Retry"| UserSvc
+    GW -->|"gRPC TLS + Auto-Retry"| WalletSvc
+    GW -->|"gRPC TLS + Auto-Retry"| CampusSvc
+    CampusSvc ==>|"gRPC Inter-Serviços\n(DebitBalance / RefundBalance)"| WalletSvc
+
+    UserSvc --> SQL
+    WalletSvc --> SQL
+    CampusSvc --> SQL
+    DbJob --> SQL
 ```
 
 ---
 
-## 🌐 Frontend com Cloud CDN (Equivalente AWS S3 + CloudFront)
+## ⚡ Escala Automática `0` a `1` (Scale-to-Zero)
 
-Na AWS, utiliza-se comumente a dupla **S3 + CloudFront**. No **Google Cloud**, a solução canônica e de mais alta performance implementada neste repositório é:
-
-1. **Google Cloud Storage (GCS) - `google_storage_bucket`**:
-   - Atua como repositório dos artefatos estáticos compilados do Angular (`dist/ufg-pay-web/browser`).
-   - Configurado no modo `website` com `main_page_suffix = "index.html"` e `not_found_page = "index.html"`, garantindo o suporte nativo a roteamento SPA (Single Page Application).
-2. **Google Cloud CDN - `google_compute_backend_bucket`**:
-   - Cache de borda global nos pontos de presença (PoPs) mundiais do Google.
-   - Baixa latência para estudantes e servidores no Brasil e no exterior.
-3. **Global External Application Load Balancer - `google_compute_global_forwarding_rule`**:
-   - Fornece um **Endereço IP Anycast público global** na porta 80/443.
-   - Roteamento inteligente com suporte a SSL gerenciado pela Google.
+Todos os 5 serviços no Cloud Run são provisionados com:
+- `min_instance_count = 0`: **Desligam automaticamente** após alguns minutos sem tráfego (consumo zero de CPU/memória quando ocioso).
+- `max_instance_count = 1`: **Ligam instantaneamente sob demanda** ao receberem a primeira requisição HTTPS ou gRPC, com `startup_cpu_boost = true` para acelerar o *cold start*.
+- **Zero Instâncias no Compute Engine**: O acesso privado ao Cloud SQL e ao Memorystore Redis utiliza **Direct VPC Egress** nativo do Cloud Run, mantendo a aba *Compute Engine > Instâncias de VM* com **0 máquinas virtuais**.
 
 ---
 
-## 🚀 CI/CD Automatizado no GitHub Actions
+## 📁 Arquivos Terraform
 
-Sempre que um **commit ou merge** for realizado na branch **`master`**, a pipeline [`.github/workflows/deploy-prod.yml`](../.github/workflows/deploy-prod.yml) é disparada automaticamente para:
-
-```mermaid
-flowchart LR
-    GitPush["git push origin master"] --> TFJob["1. Terraform Apply\n(VPC, Cloud SQL, Redis,\nGKE, CDN, Secrets)"]
-    TFJob --> BackJob["2. Build & Deploy Backend\n- Docker build & push (Artifact Registry)\n- K8s DB Migrations Job\n- GKE Pods Deploy"]
-    TFJob --> FrontJob["3. Build & Deploy Frontend\n- Angular 19 npm build\n- Sync para GCS Bucket\n- Invalidação da Cloud CDN"]
-```
-
-### Configuração de Secrets no GitHub Repository:
-Para ativar a esteira no GitHub, adicione os seguintes segredos em **Settings $\rightarrow$ Secrets and variables $\rightarrow$ Actions**:
-
-1. **`GCP_PROJECT_ID`**: O ID do seu projeto no Google Cloud (ex: `ufgpay-cloud-prod`).
-2. **`GCP_SA_KEY`**: Chave de Service Account em formato JSON com permissões de `Owner` ou `Editor` + `Secret Manager Admin` + `Security Admin`.
-3. *(Opcional)* **`GCP_REGION`**: Região padrão (caso não seja `southamerica-east1`).
+| Arquivo | Responsabilidade |
+| :--- | :--- |
+| `versions.tf` | Providers `google`, `google-beta` (`~> 6.0`), `random` e backend remoto no GCS. |
+| `variables.tf` | Parâmetros configuráveis (`project_id`, `region`, escala `0..1`, tiers de Cloud SQL e Redis). |
+| `main.tf` | Habilitação automatizada das APIs gerenciadas (`run`, `sqladmin`, `redis`, `artifactregistry`, `secretmanager`). |
+| `networking.tf` | VPC privada, subnet regional e Private Services Access (VPC Peering) sem VMs. |
+| `artifact_registry.tf` | Repositório Docker privado para as 5 imagens da arquitetura + utilitário de migrations. |
+| `database.tf` | Instância Cloud SQL PostgreSQL 17 privada com as 3 bases (`ufg_user_db`, `ufg_wallet_db`, `ufg_campus_db`). |
+| `redis.tf` | Instância gerenciada Google Cloud Memorystore for Redis 7.2. |
+| `secrets.tf` | Geração segura de senhas, chave JWT e strings de conexão no Google Secret Manager. |
+| `iam.tf` | Service Account dedicada (`ufgpay-prod-app-sa`) seguindo menor privilégio. |
+| `cloud_run.tf` | 5 serviços `google_cloud_run_v2_service` (HTTPS + gRPC `h2c` + Variáveis no Painel GCP) e 1 `google_cloud_run_v2_job`. |
+| `outputs.tf` | URLs HTTPS públicas geradas automaticamente para Frontend, Gateway (Swagger) e Microsserviços. |
 
 ---
 
-## 📁 Estrutura de Arquivos da Infraestrutura
+## 🔑 Como Configurar sua Nova Conta GCP em 2 Minutos (via Cloud Shell)
 
-```text
-infra/
-├── .gitignore                # Protege estados locais (.tfstate) e senhas
-├── versions.tf               # Versão do Terraform e providers (google, google-beta, random)
-├── variables.tf              # Variáveis configuráveis (project_id, region, tiers)
-├── terraform.tfvars.example  # Template de variáveis para preenchimento
-├── main.tf                   # Habilitação automatizada de todas as APIs do GCP
-├── networking.tf             # VPC customizada, subnets, Cloud NAT e VPC Peering
-├── frontend_cdn.tf           # GCS Bucket + Cloud CDN + Global Anycast IP (Equivalente AWS S3 + CloudFront)
-├── artifact_registry.tf      # Repositório Docker privado para os contêineres
-├── secrets.tf                # Secret Manager com senhas criptográficas e chave JWT
-├── database.tf               # Cloud SQL PostgreSQL 17 (3 bancos: user, wallet, campus)
-├── redis.tf                  # Memorystore for Redis 7.2
-├── gke.tf                    # Cluster GKE Autopilot com nós privados
-├── iam.tf                    # Service Accounts e permissões de menor privilégio
-├── outputs.tf                # Outputs com comandos, credenciais e URL da CDN
-│
-└── k8s/                      # Manifestos Kubernetes para o GKE
-    ├── namespace.yaml        # Namespace 'ufgpay'
-    ├── configmap.yaml        # Configurações globais e URLs internas gRPC
-    ├── db-init-job.yaml      # Job de execução de Migrations e Seeds nos bancos
-    ├── user-service.yaml     # Deployment & Service gRPC :5001
-    ├── wallet-service.yaml   # Deployment & Service gRPC :5002
-    ├── campus-service.yaml   # Deployment & Service gRPC :5003
-    ├── gateway.yaml          # Deployment & Service HTTP :5000
-    └── ingress.yaml          # Ingress externo gerenciado pelo Google Cloud
-```
-
----
-
-## 🛠️ Execução Manual Local do Terraform (Opcional)
-
-Se preferir rodar manualmente na sua máquina antes de subir para o GitHub:
+1. Acesse [https://console.cloud.google.com](https://console.cloud.google.com) na sua nova conta e ative os créditos do **Free Trial / Billing**.
+2. Clique no ícone do **Activate Cloud Shell** (`>_` no canto superior direito do Console GCP) e cole o bloco abaixo:
 
 ```bash
-cd infra
-cp terraform.tfvars.example terraform.tfvars
-# Edite o project_id no arquivo terraform.tfvars
+# 1. Defina um ID único para o novo projeto GCP
+export PROJECT_ID="ufgpay-prod-$(date +%s | tail -c 6)"
+echo "Criando projeto: $PROJECT_ID"
 
-gcloud auth application-default login
-terraform init
-terraform plan
-terraform apply
+gcloud projects create "$PROJECT_ID" --name="UFG Pay Cloud"
+gcloud config set project "$PROJECT_ID"
+
+# 2. Vincula automaticamente sua conta de faturamento ativa ao novo projeto
+BILLING_ID=$(gcloud billing accounts list --filter="open=true" --format="value(ACCOUNT_ID)" | head -n 1)
+gcloud billing projects link "$PROJECT_ID" --billing-account="$BILLING_ID"
+
+# 3. Habilita IAM e cria a Service Account do GitHub Actions / Terraform
+gcloud services enable iam.googleapis.com cloudresourcemanager.googleapis.com serviceusage.googleapis.com --project="$PROJECT_ID"
+
+gcloud iam service-accounts create github-deployer \
+  --display-name="GitHub Actions Deployer" \
+  --project="$PROJECT_ID"
+
+SA_EMAIL="github-deployer@${PROJECT_ID}.iam.gserviceaccount.com"
+
+for ROLE in roles/editor roles/run.admin roles/secretmanager.admin roles/servicenetworking.networksAdmin roles/storage.admin roles/resourcemanager.projectIamAdmin roles/iam.securityAdmin; do
+  gcloud projects add-iam-policy-binding "$PROJECT_ID" \
+    --member="serviceAccount:${SA_EMAIL}" \
+    --role="$ROLE" --quiet >/dev/null
+done
+
+# 4. Gera a chave JSON e exibe os 2 valores para cadastrar no GitHub Secrets
+gcloud iam service-accounts keys create ~/gcp-sa-key.json --iam-account="$SA_EMAIL"
+
+echo "==========================================================="
+echo "COPIE OS DOIS SEGREDOS ABAIXO PARA O SEU GITHUB REPOSITORY"
+echo "(Settings -> Secrets and variables -> Actions):"
+echo ""
+echo "1) Nome do Secret: GCP_PROJECT_ID"
+echo "   Valor: $PROJECT_ID"
+echo ""
+echo "2) Nome do Secret: GCP_SA_KEY"
+echo "   Valor (copie todo o JSON abaixo):"
+cat ~/gcp-sa-key.json
+echo "==========================================================="
 ```
 
-### Comandos Úteis Pós-Deploy:
-
-- **Acessar o Frontend na CDN**:
-  O Terraform exibirá a URL no output `frontend_url` (ex: `http://34.x.x.x`).
-- **Autenticar o kubectl no cluster GKE**:
-  ```bash
-  gcloud container clusters get-credentials ufgpay-prod-gke-cluster --region southamerica-east1 --project SEU_PROJECT_ID
-  ```
-- **Verificar os pods no Kubernetes**:
-  ```bash
-  kubectl get pods -n ufgpay
-  ```
-- **Consultar a senha do banco no Secret Manager**:
-  ```bash
-  gcloud secrets versions access latest --secret="ufgpay-prod-db-password" --project=SEU_PROJECT_ID
-  ```
+3. No GitHub do repositório (**Settings $\rightarrow$ Secrets and variables $\rightarrow$ Actions**), crie/atualize `GCP_PROJECT_ID` e `GCP_SA_KEY` e faça `git push origin master` (ou clique em **Run workflow** na aba **Actions**)!

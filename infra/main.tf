@@ -1,5 +1,5 @@
 # =============================================================================
-# Habilitação Automática das APIs do Google Cloud Platform
+# Habilitação Automática das APIs de Serviços Gerenciados do Google Cloud
 # =============================================================================
 
 locals {
@@ -9,13 +9,13 @@ locals {
     "cloudresourcemanager.googleapis.com", # Gerenciamento de recursos do projeto
     "serviceusage.googleapis.com",         # Habilitação de APIs
     "iam.googleapis.com",                  # Identity and Access Management
-    "compute.googleapis.com",              # VPC, Cloud Router, Cloud NAT
-    "container.googleapis.com",            # GKE (Google Kubernetes Engine)
-    "sqladmin.googleapis.com",             # Cloud SQL Admin API
+    "compute.googleapis.com",              # Rede VPC, Direct VPC Egress e Peering Privado
+    "run.googleapis.com",                  # Google Cloud Run (Services & Jobs 100% Serverless)
+    "sqladmin.googleapis.com",             # Cloud SQL Admin API (PostgreSQL 17)
     "redis.googleapis.com",                # Google Cloud Memorystore for Redis
     "servicenetworking.googleapis.com",    # Private Services Access (VPC Peering)
-    "artifactregistry.googleapis.com",     # Docker Registry
-    "secretmanager.googleapis.com",        # Secret Manager (senhas e JWT)
+    "artifactregistry.googleapis.com",     # Google Artifact Registry (Imagens Docker)
+    "secretmanager.googleapis.com",        # Secret Manager (Senhas e Chave JWT)
     "monitoring.googleapis.com",           # Cloud Monitoring
     "logging.googleapis.com"               # Cloud Logging
   ]

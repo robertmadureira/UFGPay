@@ -8,14 +8,16 @@ export interface CampusServiceItem {
 
 export interface CheckoutRequestPayload {
   servicoId: string;
-  valorCentavos: number;
 }
 
 export interface CheckoutResponsePayload {
   sucesso: boolean;
   pedidoId?: string;
   codigoVoucher?: string;
+  valorCobradoCentavos?: number;
+  valorCobradoReais?: number;
   novoSaldoCentavos?: number;
   novoSaldoReais?: number;
+  estornoExecutado?: boolean;
   mensagem?: string;
 }

@@ -62,8 +62,5 @@ public class CheckoutRequestValidator : AbstractValidator<CheckoutRequest>
         RuleFor(x => x.ServicoId)
             .NotEmpty().WithMessage("O identificador do serviço é obrigatório.")
             .Must(id => Guid.TryParse(id, out _)).WithMessage("O identificador do serviço deve ser um GUID válido.");
-
-        RuleFor(x => x.ValorCentavos)
-            .GreaterThan(0).WithMessage("O valor deve ser maior que zero.");
     }
 }

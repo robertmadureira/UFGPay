@@ -1,5 +1,5 @@
 import { Component, OnInit, inject } from '@angular/core';
-import { CommonModule } from '@angular/common';
+import { CommonModule, DatePipe } from '@angular/common';
 import { RouterModule } from '@angular/router';
 import { AuthService } from '../../../core/services/auth.service';
 import { WalletService } from '../../../core/services/wallet.service';
@@ -10,7 +10,7 @@ import { BrlCurrencyPipe } from '../../../shared/pipes/brl-currency.pipe';
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [CommonModule, RouterModule, BalanceCardComponent, BrlCurrencyPipe],
+  imports: [CommonModule, RouterModule, DatePipe, BalanceCardComponent, BrlCurrencyPipe],
   templateUrl: './dashboard.component.html',
   styleUrls: ['./dashboard.component.scss']
 })
@@ -21,6 +21,7 @@ export class DashboardComponent implements OnInit {
 
   ngOnInit(): void {
     this.walletService.loadBalance().subscribe();
+    this.walletService.loadStatement(5).subscribe({ error: () => {} });
     this.campusService.loadServices().subscribe();
   }
 }

@@ -8,6 +8,8 @@ option csharp_namespace = "UfgPay.CampusService.Grpc";
 service CampusGrpcService {
   rpc ListServices (EmptyRequest) returns (ServiceListResponse);
   rpc ProcessOrder (ProcessOrderRequest) returns (OrderResponse);
+  rpc SetChaosState (SetCampusChaosRequest) returns (CampusChaosResponse);
+  rpc GetChaosState (EmptyRequest) returns (CampusChaosResponse);
 }
 
 message EmptyRequest {}
@@ -26,7 +28,6 @@ message ServiceListResponse {
 message ProcessOrderRequest {
   string user_id = 1;
   string servico_id = 2;
-  int64 valor_centavos = 3;
 }
 
 message OrderResponse {
@@ -34,4 +35,17 @@ message OrderResponse {
   string pedido_id = 2;
   string codigo_voucher = 3;
   string mensagem = 4;
+  int64 valor_cobrado_centavos = 5;
+  int64 novo_saldo_centavos = 6;
+  bool estorno_executado = 7;
+}
+
+message SetCampusChaosRequest {
+  bool simulate_outage = 1;
+  bool simulate_voucher_failure = 2;
+}
+
+message CampusChaosResponse {
+  bool simulate_outage = 1;
+  bool simulate_voucher_failure = 2;
 }

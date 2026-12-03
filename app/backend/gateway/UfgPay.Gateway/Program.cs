@@ -1,5 +1,7 @@
 using System.Text;
 using FluentValidation;
+using Grpc.Core;
+using Grpc.Net.Client.Configuration;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
@@ -8,12 +10,19 @@ using UfgPay.CampusService.Grpc;
 using UfgPay.Gateway.Application.Interfaces;
 using UfgPay.Gateway.Application.Validators;
 using UfgPay.Gateway.Infrastructure.Cache;
+using UfgPay.Gateway.Infrastructure.Resilience;
 using UfgPay.Gateway.Infrastructure.Security;
 using UfgPay.Gateway.Middlewares;
 using UfgPay.UserService.Grpc;
 using UfgPay.WalletService.Grpc;
 
 var builder = WebApplication.CreateBuilder(args);
+
+var cloudRunPort = Environment.GetEnvironmentVariable("PORT");
+if (!string.IsNullOrWhiteSpace(cloudRunPort))
+{
+    builder.WebHost.UseUrls($"http://0.0.0.0:{cloudRunPort}");
+}
 
 // Controllers & Swagger
 builder.Services.AddControllers();
@@ -24,7 +33,7 @@ builder.Services.AddSwaggerGen(c =>
     {
         Title = "UFG Pay - API Gateway / BFF",
         Version = "v1",
-        Description = "API Gateway de orquestração para o ecossistema UFG Pay."
+        Description = "API Gateway resiliente (Retries gRPC, Cache-Aside Redis e Saga) do ecossistema UFG Pay."
     });
 
     c.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
@@ -94,20 +103,36 @@ builder.Services.AddAuthentication(options =>
 
 builder.Services.AddAuthorization();
 
-// Redis
+// Redis (Tolerante a desconexão inicial com AbortOnConnectFail = false)
 var redisConnection = builder.Configuration.GetConnectionString("Redis") ?? "localhost:6379";
-builder.Services.AddSingleton<IConnectionMultiplexer>(sp =>
+builder.Services.AddSingleton<IConnectionMultiplexer>(_ =>
 {
     var config = ConfigurationOptions.Parse(redisConnection, true);
     config.AbortOnConnectFail = false;
+    config.ConnectTimeout = 3000;
+    config.SyncTimeout = 2000;
     return ConnectionMultiplexer.Connect(config);
 });
 
-// Serviços de Aplicação
+// Serviços de Aplicação e Resiliência
 builder.Services.AddSingleton<ICacheService, RedisCacheService>();
 builder.Services.AddSingleton<IJwtService, JwtService>();
+builder.Services.AddTransient<GrpcResilienceLoggingHandler>();
 
-// Clientes gRPC
+// Política de Retry Automático gRPC (3 tentativas com Exponential Backoff: 0.4s -> 0.8s -> 1.6s)
+var defaultGrpcRetryConfig = new MethodConfig
+{
+    Names = { MethodName.Default },
+    RetryPolicy = new RetryPolicy
+    {
+        MaxAttempts = 3,
+        InitialBackoff = TimeSpan.FromMilliseconds(400),
+        MaxBackoff = TimeSpan.FromSeconds(2),
+        BackoffMultiplier = 2.0,
+        RetryableStatusCodes = { StatusCode.Unavailable, StatusCode.DeadlineExceeded }
+    }
+};
+
 var userServiceUrl = builder.Configuration["Services:UserService"] ?? "http://localhost:5001";
 var walletServiceUrl = builder.Configuration["Services:WalletService"] ?? "http://localhost:5002";
 var campusServiceUrl = builder.Configuration["Services:CampusService"] ?? "http://localhost:5003";
@@ -115,31 +140,34 @@ var campusServiceUrl = builder.Configuration["Services:CampusService"] ?? "http:
 builder.Services.AddGrpcClient<UserGrpcService.UserGrpcServiceClient>(o =>
 {
     o.Address = new Uri(userServiceUrl);
-});
+})
+.ConfigureChannel(ch => ch.ServiceConfig = new ServiceConfig { MethodConfigs = { defaultGrpcRetryConfig } })
+.AddHttpMessageHandler<GrpcResilienceLoggingHandler>();
 
 builder.Services.AddGrpcClient<WalletGrpcService.WalletGrpcServiceClient>(o =>
 {
     o.Address = new Uri(walletServiceUrl);
-});
+})
+.ConfigureChannel(ch => ch.ServiceConfig = new ServiceConfig { MethodConfigs = { defaultGrpcRetryConfig } })
+.AddHttpMessageHandler<GrpcResilienceLoggingHandler>();
 
 builder.Services.AddGrpcClient<CampusGrpcService.CampusGrpcServiceClient>(o =>
 {
     o.Address = new Uri(campusServiceUrl);
-});
+})
+.ConfigureChannel(ch => ch.ServiceConfig = new ServiceConfig { MethodConfigs = { defaultGrpcRetryConfig } })
+.AddHttpMessageHandler<GrpcResilienceLoggingHandler>();
 
 var app = builder.Build();
 
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 
-if (app.Environment.IsDevelopment() || true)
+app.UseSwagger();
+app.UseSwaggerUI(c =>
 {
-    app.UseSwagger();
-    app.UseSwaggerUI(c =>
-    {
-        c.SwaggerEndpoint("/swagger/v1/swagger.json", "UFG Pay BFF v1");
-        c.RoutePrefix = string.Empty; // Swagger na raiz
-    });
-}
+    c.SwaggerEndpoint("/swagger/v1/swagger.json", "UFG Pay BFF v1");
+    c.RoutePrefix = string.Empty; // Swagger disponível na raiz do Gateway
+});
 
 app.UseCors("AllowAll");
 app.UseAuthentication();
@@ -148,8 +176,7 @@ app.UseAuthorization();
 
 app.MapControllers();
 
-// Health Check Endpoints para o Google Cloud Load Balancer (Ingress)
-app.MapGet("/health", () => Results.Ok(new { status = "healthy", timestamp = DateTime.UtcNow }));
-app.MapGet("/", () => Results.Ok(new { status = "healthy", service = "UfgPay.Gateway", timestamp = DateTime.UtcNow }));
+// Health Check Endpoint para Cloud Run e monitoramento
+app.MapGet("/health", () => Results.Ok(new { status = "healthy", service = "UfgPay.Gateway", timestamp = DateTime.UtcNow }));
 
 app.Run();

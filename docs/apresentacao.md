@@ -1,208 +1,103 @@
-# 🎓 Apresentação Técnica - UFG Pay
+# 🎓 Roteiro de Apresentação Final (Parte 3) — UFG Pay no GCP
 
 **Projeto:** UFG Pay - Sistema Distribuído de Pagamentos Acadêmicos  
-**Instituição:** Universidade Federal de Goiás (UFG)  
+**Etapa:** Parte 3 — Maturidade Arquitetural, Containerização, Serviços 100% Gerenciados (GCP) e Tolerância a Falhas  
 
 ---
 
+## 📊 Sugestão Rápida de Slides (4 Slides Objetivos antes da Demo)
 
-## 🏛️ Arquitetura do Sistema
-
-![Arquitetura do Sistema UFGPay](./arc-ufgpay.jpg)
-
----
-
-## 🚦 Matriz de Validação dos Status HTTP
-
-| Status HTTP | Endpoint | Cenário Prático na Demonstração | Como Disparar ao Vivo |
-| :--- | :--- | :--- | :--- |
-| **`400 Bad Request`** | `POST /api/v1/auth/register` | Tentativa de cadastro com dados inválidos ou e-mail fora do padrão institucional. | No formulário de cadastro, tente submeter matrícula vazia ou senha com menos de 6 caracteres. O FluentValidation intercepta e retorna 400. |
-| **`400 Bad Request`** | `POST /api/v1/campus/checkout` | Tentativa de compra no RU com saldo insuficiente na carteira. | Tente comprar uma refeição de R$ 4,00 com a conta recém-criada (saldo R$ 0,00). O Gateway recusa e retorna 400. |
-| **`400 Bad Request`** | `POST /api/v1/wallet/topup-pix` | Valor de recarga inválido ($\le$ 0). | Tente enviar valor zerado ou negativo via Swagger. Retorna 400. |
-| **`401 Unauthorized`** | `POST /api/v1/auth/login` | Tentativa de login com senha incorreta ou matrícula inexistente. | Digite sua matrícula e uma senha incorreta no formulário de login. Retorna 401. |
-| **`401 Unauthorized`** | `GET /api/v1/wallet/balance` | Chamada a endpoint protegido sem token JWT. | Abra o Swagger (`http://34.36.247.109`) e execute o `GET /api/v1/wallet/balance` sem autorizar o Bearer token. Retorna 401. |
-| **`200 OK`** | `POST /api/v1/auth/login` | Login institucional com credenciais válidas. | Faça login com as credenciais cadastradas. Retorna 200 com token JWT. |
-| **`200 OK`** | `GET /api/v1/wallet/balance` | Consulta de saldo autenticada. | Exibição do card de saldo no dashboard do estudante. Retorna 200 (servido pelo Redis em $\approx 2\text{ms}$). |
-| **`200 OK`** | `POST /api/v1/wallet/topup-pix` | Depósito/Recarga via PIX com sucesso. | Realize uma recarga de R$ 20,00 na tela do PIX. O saldo atualiza instantaneamente com retorno 200. |
-| **`201 Created`** | `POST /api/v1/auth/register` | Cadastro do estudante e criação automática da carteira digital. | Preencha o cadastro completo de um novo aluno. O Gateway cria o usuário no `UserService`, cria a carteira no `WalletService` e retorna 201. |
-| **`201 Created`** | `POST /api/v1/campus/checkout` | Compra de refeição no RU e emissão do voucher de consumo. | Com saldo na conta, compre a refeição de estudante (R$ 4,00). O voucher é emitido e retorna 201. |
+1. **Slide 1 — Evolução até a Maturidade Cloud-Native:**
+   - Saída total de VMs clássicas (Compute Engine = **0 instâncias**) para **100% Serviços Gerenciados Serverless no GCP**.
+   - Todos os 5 componentes empacotados em `Dockerfile`s multi-stage otimizados no **Google Artifact Registry**.
+2. **Slide 2 — Arquitetura no GCP (`Cloud Run 0..1` + `Cloud SQL` + `Memorystore Redis`):**
+   - **Frontend + API Gateway + 3 Microsserviços gRPC (`h2c`)** rodando no **Google Cloud Run** com **HTTPS automático** (`*.run.app`) e **escala `0` a `1`** (desliga ocioso e liga sob demanda).
+   - **Database-per-Service** real no **Cloud SQL PostgreSQL 17** (`ufg_user_db`, `ufg_wallet_db`, `ufg_campus_db`) + **Memorystore Redis** via *Direct VPC Egress* privado.
+3. **Slide 3 — Melhorias Arquiteturais Implementadas (Feedback da Etapa Anterior):**
+   - **Preço Oficial no Domínio:** O checkout não confia mais em valor vindo do cliente; o `CampusService` busca o preço oficial no `ufg_campus_db`.
+   - **Comunicação gRPC Inter-Microsserviços:** O `CampusService` chama diretamente o `WalletService` via gRPC (`DebitBalance` e `RefundBalance` com registro contábil `ESTORNO`).
+   - **Segurança:** Senhas com hash irreversível **BCrypt (`workFactor: 11`)** + segredos no **Secret Manager** + **HTTPS/TLS** ponta a ponta.
+4. **Slide 4 — Estratégia de Resiliência e Tolerância a Falhas:**
+   - **Retries Automáticos gRPC** (3 tentativas com *Exponential Backoff* `0.4s -> 0.8s -> 1.6s`) + `EnableRetryOnFailure` no Cloud SQL.
+   - **Degradação Graciosa:** Catálogo do RU continua disponível via Cache Redis mesmo com queda total do `CampusService`.
+   - **Saga de Compensação:** Falha pós-débito aciona estorno automático via gRPC e exibe tudo na **nova Tela de Extrato (`/extrato`)**.
 
 ---
 
-## 🎬 Endereços
+## 🖥️ Passo 1: Comprovação no Console do Google Cloud (2 minutos)
 
-### Passo 1
-Deixe 3 abas abertas no navegador:
-1. **Aba 1 (Frontend):** `http://136.68.133.89`
-2. **Aba 2 (Swagger da API Gateway):** `http://34.36.247.109`
-3. **Aba 3 (Terminal Cloud Shell):** Conectado com o comando `psql` para provar a persistência no banco.
+Deixe estas abas do Console GCP abertas (Projeto **`ufgpay-prod-56698`**):
 
----
-
-
-## 🗄️ Estrutura do Banco de Dados e Modelagem Relacional
-
-O UFG Pay implementa o padrão **Database-per-Service**, garantindo isolamento total de esquemas, ciclo de vida e concorrência através de 3 bases lógicas no **PostgreSQL 17**:
-
-```mermaid
-erDiagram
-    %% BANCO 1: ufg_user_db
-    USUARIOS {
-        uuid id PK "DEFAULT uuid_generate_v4()"
-        varchar matricula UK "Matrícula acadêmica (ex: 202499001)"
-        varchar nome "Nome completo do aluno/servidor"
-        varchar email UK "E-mail institucional (@ufg.br)"
-        varchar senha_hash "Hash seguro PBKDF2/BCrypt com Salt"
-        varchar tipo_vinculo "Estudante | Servidor | Visitante"
-        boolean ativo "Status da conta acadêmica"
-        timestamptz criado_em "Data de cadastro"
-    }
-
-    %% BANCO 2: ufg_wallet_db
-    CONTAS {
-        uuid id PK "DEFAULT uuid_generate_v4()"
-        uuid user_id UK "Chave lógica do usuário (UserService)"
-        bigint saldo_centavos "Saldo em centavos (CHECK >= 0)"
-        boolean bloqueada "Bloqueio preventivo antifraude"
-        timestamptz atualizado_em "Última atualização de saldo"
-    }
-
-    TRANSACOES {
-        uuid id PK "DEFAULT uuid_generate_v4()"
-        uuid user_id FK "Vínculo ao usuário (INDEX)"
-        varchar tipo "DEPOSITO_PIX | DEBITO_CONSUMO | ESTORNO"
-        bigint valor_centavos "Valor da movimentação financeira"
-        varchar descricao "Detalhamento da transação"
-        timestamptz criado_em "Registro imutável de auditoria"
-    }
-
-    CONTAS ||--o{ TRANSACOES : "audita"
-
-    %% BANCO 3: ufg_campus_db
-    ESTABELECIMENTOS {
-        varchar id PK "ru_samambaia | reprografia | lanchonete"
-        varchar nome "Nome do ponto de consumo na UFG"
-        varchar categoria "Alimentação | Gráfica | Biblioteca"
-        boolean ativo "Disponibilidade operacional"
-    }
-
-    SERVICOS_CAMPUS {
-        uuid id PK "Identificador único do item"
-        varchar estabelecimento_id FK "Vínculo ao estabelecimento"
-        varchar nome "Almoço RU | Café | Cópia P&B"
-        bigint preco_centavos "Preço oficial (ex: 400 = R$ 4,00)"
-        boolean ativo "Disponível no cardápio"
-    }
-
-    PEDIDOS_CONSUMO {
-        uuid id PK "Identificador do pedido"
-        uuid user_id "Chave lógica do aluno consumidor"
-        uuid servico_id FK "Item consumido"
-        bigint valor_centavos "Valor debitado na compra"
-        varchar status "CONFIRMADO | CANCELADO | UTILIZADO"
-        varchar codigo_voucher UK "Código criptográfico seguro"
-        timestamptz criado_em "Data e hora da emissão"
-    }
-
-    ESTABELECIMENTOS ||--o{ SERVICOS_CAMPUS : "oferece"
-    SERVICOS_CAMPUS ||--o{ PEDIDOS_CONSUMO : "gera"
-```
-
-### Detalhamento das 3 Bases de Dados:
-
-#### 1. `ufg_user_db` (Gestão de Identidade Acadêmica)
-- **Tabela `usuarios`**: Armazena cadastros acadêmicos.
-  - Índices únicos: `idx_usuarios_matricula` e `idx_usuarios_email`.
-  - Senhas protegidas por hash criptográfico seguro (nenhuma senha é salva em texto puro).
-
-#### 2. `ufg_wallet_db` (Core Bancário & Carteira Digital)
-- **Tabela `contas`**: Armazena o saldo em moeda soberana digital.
-  - **Constraint Financeira Crítica**: `CONSTRAINT chk_saldo_positivo CHECK (saldo_centavos >= 0)` que impede saldo negativo diretamente no motor do PostgreSQL.
-- **Tabela `transacoes`**: Livro-razão contábil (*ledger*) imutável para auditoria de cada recarga PIX, pagamento no RU ou estorno de compensação.
-
-#### 3. `ufg_campus_db` (Catálogo e Vouchers de Consumo)
-- **Tabela `estabelecimentos`**: Locais físicos credenciados nos campi (Samambaia, Colemar, INF, Gráfica).
-- **Tabela `servicos_campus`**: Cardápio oficial e taxas (Almoço RU R$ 4,00, Café R$ 2,50, etc.).
-- **Tabela `pedidos_consumo`**: Vouchers digitais emitidos. Possui o índice único `idx_pedidos_voucher` sobre `codigo_voucher` para validação imediata nos balcões.
+1. **Ausência Total de VMs Clássicas (Compute Engine = 0 VMs):**  
+   https://console.cloud.google.com/compute/instances?project=ufgpay-prod-56698
+2. **Serviços Gerenciados no Cloud Run (HTTPS + Escala `0..1` + Variáveis de Ambiente):**  
+   https://console.cloud.google.com/run?project=ufgpay-prod-56698  
+   *(Clique em `ufgpay-prod-gateway` $\rightarrow$ aba **Variáveis e Segredos** para mostrar as variáveis configuradas direto no painel do GCP!)*
+3. **5 Imagens Publicadas no Google Artifact Registry:**  
+   https://console.cloud.google.com/artifacts/docker/ufgpay-prod-56698/southamerica-east1/ufgpay-prod-docker-repo?project=ufgpay-prod-56698
+4. **Banco de Dados Gerenciado Cloud SQL Studio (Persistência Real sem Mocks):**  
+   https://console.cloud.google.com/sql/instances/ufgpay-prod-postgres17/studio?project=ufgpay-prod-56698
+5. **Cache Gerenciado Memorystore for Redis:**  
+   https://console.cloud.google.com/memorystore/redis/instances?project=ufgpay-prod-56698
 
 ---
 
-## 🗄️ Comprovação de Persistência Real no Banco de Dados (Sem Mocks)
+## 🌐 Passo 2: Demonstração Funcional via Web / HTTPS + Tela de Extrato (3 minutos)
 
-Para comprovar à banca examinadora que todos os dados são persistidos de verdade e sem dados simulados (mocks), você pode demonstrar tanto pela **interface online do Google Cloud** quanto pelo **terminal**:
-
-### 🌐 Opção A: Visualização Online no Navegador (Cloud SQL Studio)
-
-O Google Cloud possui o **Cloud SQL Studio**, um gerenciador de banco de dados nativo no navegador onde você pode abrir as tabelas e rodar consultas com um clique:
-
-- 📊 **Link Direto do Cloud SQL Studio (Query Editor Online):**  
-  👉 **[https://console.cloud.google.com/sql/instances/ufgpay-prod-postgres17/studio?project=ufg-pay-12432](https://console.cloud.google.com/sql/instances/ufgpay-prod-postgres17/studio?project=ufg-pay-12432)**  
-  *(Selecione o banco `ufg_user_db`, `ufg_wallet_db` ou `ufg_campus_db`, autentique com o usuário `ufgpay_app` e execute os comandos SQL diretamente no navegador).*
-
-- 🗂️ **Link da Lista das 3 Bases de Dados (Database-per-Service):**  
-  👉 **[https://console.cloud.google.com/sql/instances/ufgpay-prod-postgres17/databases?project=ufg-pay-12432](https://console.cloud.google.com/sql/instances/ufgpay-prod-postgres17/databases?project=ufg-pay-12432)**  
-  *(Mostre as 3 bases independentes criadas: `ufg_user_db`, `ufg_wallet_db` e `ufg_campus_db`).*
-
-- ⚙️ **Visão Geral da Instância de Produção:**  
-  👉 **[https://console.cloud.google.com/sql/instances/ufgpay-prod-postgres17/overview?project=ufg-pay-12432](https://console.cloud.google.com/sql/instances/ufgpay-prod-postgres17/overview?project=ufg-pay-12432)**
+1. Acesse a URL **`https://ufgpay-prod-frontend-xxxx.southamerica-east1.run.app`** (mostre o cadeado **HTTPS** gerenciado automaticamente pelo Cloud Run).
+2. **Cadastro (`201 Created`) & Login JWT (`200 OK`):**
+   - Cadastre um aluno institucional (`@ufg.br`).
+3. **Recarga PIX (`200 OK`):**
+   - Vá em **Recarga Pix** e adicione **R\$ 20,00**.
+4. **Compra Segura no RU (`201 Created`):**
+   - Vá em **Serviços do Campus**, compre **Refeição RU (R\$ 4,00)** e mostre o **Voucher Digital** emitido (o preço de R\$ 4,00 veio direto do `ufg_campus_db`!).
+5. **Nova Tela de Extrato (`/extrato`):**
+   - Clique em **Extrato** na barra superior e mostre o histórico real com filtros de **Entradas PIX (+ R\$ 20,00)** e **Gastos no Campus (- R\$ 4,00)**, totalizando **R\$ 16,00**.
 
 ---
 
-### 💻 Opção B: Consulta Rápida via Terminal (Cloud Shell)
+## 🧪 Passo 3: Demonstração ao Vivo de Tolerância a Falhas (Botão Chaos Mode — 3 minutos)
 
-**Credenciais Oficiais:**
-- **Host do Banco (IP Privado VPC):** `$DB_HOST`
-- **Usuário:** `ufgpay_app`
-- **Senha Oficial de Produção:** `oeQAJ<Sfc!Yfddal0iA6([*seTw!}N}[`
+Clique no botão flutuante **"Simular Resiliência"** no canto inferior esquerdo da tela:
+
+### Cenário A — Queda Total de Microsserviço (`1. Derrubar CampusService`)
+1. Ative o botão **1. Derrubar CampusService (gRPC)**.
+2. Navegue até **Serviços do Campus**:
+   - **Comprovação de Degradação Graciosa:** O cardápio do RU **continua abrindo normalmente**, servido pelo *Fallback* no **Cache Redis**!
+3. Clique em **Comprar Voucher**:
+   - **Comprovação de Retries + Tratamento de Queda:** O Gateway realiza automaticamente **3 tentativas de reconexão (Retries com Exponential Backoff)** (visíveis nos logs do Cloud Run) e exibe o alerta tratado **`503 Tolerância a Falhas Ativada`**, sem quebrar a aplicação e sem descontar saldo!
+4. Desative o botão 1.
+
+### Cenário B — Falha Pós-Débito e Saga de Estorno Inter-Serviços (`2. Falha Pós-Débito`)
+1. Ative o botão **2. Falha Pós-Débito (Saga Estorno)**.
+2. Em **Serviços do Campus**, clique em **Comprar Voucher (Refeição RU - R\$ 4,00)**:
+   - O `CampusService` debita R\$ 4,00 no `WalletService` via gRPC, sofre a pane simulada ao gerar o voucher e **dispara imediatamente `RefundBalance` via gRPC**!
+   - A tela exibe o alerta **`503 Saga de Estorno Executada`** informando que os **R\$ 4,00 foram estornados automaticamente** e o saldo permanece **R\$ 16,00**!
+3. Abra a **Tela de Extrato (`/extrato`)** e clique em **Atualizar Extrato**:
+   - Mostre ao vivo no extrato as duas linhas contábeis gravadas: **`Consumo Campus (- R$ 4,00)`** seguida imediatamente por **`Estorno Saga (+ R$ 4,00)`**!
+4. Clique em **Restaurar Todos os Serviços**.
 
 ---
 
-### Demonstrar no Cloud Shell:
+## 🗄️ Passo 4: Comprovação SQL Direto no Cloud SQL Studio (2 minutos)
 
-No seu terminal do Google Cloud Shell, execute:
-
+Para recuperar a senha gerada pelo Terraform no Cloud Shell (caso queira autenticar no **Cloud SQL Studio** com o usuário `ufgpay_app`):
 ```bash
-# 1. Captura o IP privado do PostgreSQL automaticamente
-export DB_HOST=$(gcloud sql instances describe ufgpay-prod-postgres17 --project=ufg-pay-12432 --format='value(ipAddresses.filter(type:PRIVATE).ipAddress)')
-export DB_PASS='oeQAJ<Sfc!Yfddal0iA6([*seTw!}N}['
-
-# 2. Inicia o cliente PostgreSQL interativo dentro do cluster GKE
-kubectl run psql-client --rm -i --tty --image=postgres:17-alpine --namespace=ufgpay \
-  --env="DB_HOST=$DB_HOST" \
-  --env="PGPASSWORD=$DB_PASS" \
-  -- /bin/sh
+gcloud secrets versions access latest --secret="ufgpay-prod-db-password" --project="ufgpay-prod-56698"
 ```
 
-Assim que o prompt `#` abrir dentro do pod, execute as consultas reais:
+Consultas rápidas para colar no **Cloud SQL Studio**:
 
-#### 1. Provar Aluno Cadastrado (`ufg_user_db`):
-```sql
-psql -h $DB_HOST -U ufgpay_app -d ufg_user_db -c "
-SELECT id, matricula, nome, email, tipo_vinculo, criado_em FROM usuarios;
-"
-```
-
-#### 2. Provar Saldo e Extrato Real da Carteira (`ufg_wallet_db`):
-```sql
-psql -h $DB_HOST -U ufgpay_app -d ufg_wallet_db -c "
-SELECT user_id, saldo_centavos, atualizado_em FROM contas;
-SELECT user_id, tipo, valor_centavos, descricao, criado_em FROM transacoes ORDER BY criado_em DESC;
-"
-```
-
-
-#### 3. Provar o Voucher Emitido (`ufg_campus_db`):
-```sql
-psql -h $DB_HOST -U ufgpay_app -d ufg_campus_db -c "
-SELECT id, user_id, valor_centavos, status, codigo_voucher, criado_em FROM pedidos_consumo ORDER BY criado_em DESC;
-"
-```
-
----
-
-### Links
-BD: https://console.cloud.google.com/sql/instances?project=ufg-pay-12432
-cache: https://console.cloud.google.com/memorystore/redis/instances?project=ufg-pay-12432
-back: https://console.cloud.google.com/kubernetes/workload/overview?project=ufg-pay-12432
-front: https://console.cloud.google.com/storage/browser?project=ufg-pay-12432 e https://console.cloud.google.com/net-services/loadbalancing/loadBalancers/list?project=ufg-pay-12432
-docker: https://console.cloud.google.com/artifacts?project=ufg-pay-12432
+1. **Base `ufg_user_db` (Mostrando o Hash BCrypt da senha — nunca texto puro!):**
+   ```sql
+   SELECT matricula, nome, email, senha_hash, criado_em FROM usuarios ORDER BY criado_em DESC;
+   ```
+2. **Base `ufg_wallet_db` (Mostrando Saldo, PIX, Débitos e o `ESTORNO` real da Saga!):**
+   ```sql
+   SELECT user_id, saldo_centavos, atualizado_em FROM contas;
+   SELECT tipo, valor_centavos, descricao, criado_em FROM transacoes ORDER BY criado_em DESC;
+   ```
+3. **Base `ufg_campus_db` (Mostrando Vouchers emitidos):**
+   ```sql
+   SELECT user_id, valor_centavos, status, codigo_voucher, criado_em FROM pedidos_consumo ORDER BY criado_em DESC;
+   ```

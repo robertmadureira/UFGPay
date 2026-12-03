@@ -1,16 +1,23 @@
+interface RuntimeConfigWindow extends Window {
+  __UFGPAY_CONFIG__?: {
+    apiUrl?: string;
+  };
+}
+
 function getBaseApiUrl(): string {
   if (typeof window !== 'undefined') {
-    // Se estiver rodando na Google Cloud CDN pública
-    if (window.location.hostname === '136.68.133.89') {
-      return 'http://34.36.247.109';
+    const runtimeUrl = (window as RuntimeConfigWindow).__UFGPAY_CONFIG__?.apiUrl?.trim();
+    if (runtimeUrl) {
+      return runtimeUrl.replace(/\/+$/, '');
     }
-    // Se estiver rodando em desenvolvimento local
+
     if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
       return 'http://localhost:5050';
     }
   }
-  // Padrão de produção no Google Cloud
-  return 'http://34.36.247.109';
+
+  // Fallback para proxy reverso relativo (/api/v1/...) na mesma origem HTTPS
+  return '';
 }
 
 export const environment = {

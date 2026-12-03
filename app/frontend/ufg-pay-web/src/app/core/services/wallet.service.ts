@@ -1,7 +1,7 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable, tap } from 'rxjs';
-import { TopupPixRequestPayload, TopupPixResponsePayload, WalletBalance } from '../models/wallet.model';
+import { TopupPixRequestPayload, TopupPixResponsePayload, WalletBalance, WalletStatement } from '../models/wallet.model';
 import { environment } from '../../../environments/environment';
 
 @Injectable({
@@ -13,17 +13,47 @@ export class WalletService {
 
   private readonly _balance = signal<WalletBalance | null>(null);
   public readonly balance = this._balance.asReadonly();
-  public readonly isLoading = signal<boolean>(false);
 
-  public loadBalance(): Observable<WalletBalance> {
+  private readonly _statement = signal<WalletStatement | null>(null);
+  public readonly statement = this._statement.asReadonly();
+
+  public readonly isLoading = signal<boolean>(false);
+  public readonly isStatementLoading = signal<boolean>(false);
+
+  public loadBalance(refresh = false): Observable<WalletBalance> {
     this.isLoading.set(true);
-    return this.http.get<WalletBalance>(`${this.API_URL}/balance`).pipe(
+    const query = refresh ? '?refresh=true' : '';
+    return this.http.get<WalletBalance>(`${this.API_URL}/balance${query}`).pipe(
       tap({
         next: (data) => {
           this._balance.set(data);
           this.isLoading.set(false);
         },
         error: () => this.isLoading.set(false)
+      })
+    );
+  }
+
+  public loadStatement(limite = 50, refresh = false): Observable<WalletStatement> {
+    this.isStatementLoading.set(true);
+    const params = `?limite=${limite}${refresh ? '&refresh=true' : ''}`;
+    return this.http.get<WalletStatement>(`${this.API_URL}/statement${params}`).pipe(
+      tap({
+        next: (data) => {
+          this._statement.set(data);
+          this._balance.update(curr => curr ? {
+            ...curr,
+            saldoCentavos: data.saldoAtualCentavos,
+            saldoReais: data.saldoAtualReais
+          } : {
+            userId: data.userId,
+            saldoCentavos: data.saldoAtualCentavos,
+            saldoReais: data.saldoAtualReais,
+            bloqueada: false
+          });
+          this.isStatementLoading.set(false);
+        },
+        error: () => this.isStatementLoading.set(false)
       })
     );
   }

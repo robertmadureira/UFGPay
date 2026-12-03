@@ -9,6 +9,35 @@
     ></app-balance-card>
   </section>
 
+  <!-- Resumo Rápido das Últimas Movimentações -->
+  <section class="recent-tx-section">
+    <div class="section-header">
+      <div>
+        <h3>Últimas Movimentações</h3>
+        <p>Resumo recente de depósitos PIX, gastos no campus e estornos.</p>
+      </div>
+      <a routerLink="/extrato" class="btn btn-outline btn-sm">Extrato Completo &rarr;</a>
+    </div>
+
+    <div class="card recent-tx-card">
+      @if ((walletService.statement()?.transacoes?.length || 0) === 0) {
+        <div class="empty-mini">Nenhuma movimentação registrada ainda. Faça sua primeira recarga PIX!</div>
+      } @else {
+        @for (tx of (walletService.statement()?.transacoes || []).slice(0, 4); track tx.id) {
+          <div class="mini-tx-row">
+            <div>
+              <strong>{{ tx.descricao }}</strong>
+              <span class="mini-date">{{ tx.criadoEm | date:'dd/MM/yyyy HH:mm' }}</span>
+            </div>
+            <span class="mini-amount" [class.positive]="tx.tipo !== 'DEBITO_CONSUMO'">
+              {{ tx.tipo === 'DEBITO_CONSUMO' ? '-' : '+' }} {{ tx.valorReais | brlCurrency }}
+            </span>
+          </div>
+        }
+      }
+    </div>
+  </section>
+
   <!-- Grade de Atalhos e Serviços do Campus -->
   <section class="services-preview-section">
     <div class="section-header">

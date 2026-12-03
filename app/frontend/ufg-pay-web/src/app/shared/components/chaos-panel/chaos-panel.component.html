@@ -1,0 +1,82 @@
+<div class="chaos-floating-root">
+  @if (isOpen()) {
+    <div class="chaos-drawer card">
+      <div class="chaos-header">
+        <div>
+          <span class="chaos-tag">Laboratório GCP • Parte 3</span>
+          <h4>Simulador de Tolerância a Falhas</h4>
+        </div>
+        <button class="btn-close" (click)="toggleDrawer()" title="Fechar painel">✕</button>
+      </div>
+
+      <div class="chaos-status-banner" [class.fault-active]="chaosService.isAnyFaultActive()">
+        <span class="dot"></span>
+        <span>{{ chaosService.state().mensagem }}</span>
+      </div>
+
+      <div class="chaos-options">
+        <!-- Cenário 1 -->
+        <div class="chaos-item" [class.active]="chaosService.state().campusOutage">
+          <div class="chaos-item-info">
+            <strong>1. Derrubar CampusService (gRPC)</strong>
+            <small>Testa 3 Retries automáticos, Fallback do catálogo no Redis e erro 503 seguro na compra.</small>
+          </div>
+          <button
+            class="toggle-btn"
+            [class.on]="chaosService.state().campusOutage"
+            [disabled]="chaosService.isUpdating()"
+            (click)="toggleCampusOutage()">
+            {{ chaosService.state().campusOutage ? 'ATIVO' : 'OFF' }}
+          </button>
+        </div>
+
+        <!-- Cenário 2 -->
+        <div class="chaos-item" [class.active]="chaosService.state().campusVoucherFailure">
+          <div class="chaos-item-info">
+            <strong>2. Falha Pós-Débito (Saga Estorno)</strong>
+            <small>Debita na Carteira via gRPC, falha no voucher e dispara Estorno automático (visível no Extrato).</small>
+          </div>
+          <button
+            class="toggle-btn"
+            [class.on]="chaosService.state().campusVoucherFailure"
+            [disabled]="chaosService.isUpdating()"
+            (click)="toggleVoucherFailure()">
+            {{ chaosService.state().campusVoucherFailure ? 'ATIVO' : 'OFF' }}
+          </button>
+        </div>
+
+        <!-- Cenário 3 -->
+        <div class="chaos-item" [class.active]="chaosService.state().walletOutage">
+          <div class="chaos-item-info">
+            <strong>3. Derrubar WalletService (gRPC)</strong>
+            <small>Testa Retries gRPC inter-serviços, Cache de saldo (60s) e bloqueio 503 sem emitir voucher.</small>
+          </div>
+          <button
+            class="toggle-btn"
+            [class.on]="chaosService.state().walletOutage"
+            [disabled]="chaosService.isUpdating()"
+            (click)="toggleWalletOutage()">
+            {{ chaosService.state().walletOutage ? 'ATIVO' : 'OFF' }}
+          </button>
+        </div>
+      </div>
+
+      <div class="chaos-footer">
+        <button
+          class="btn btn-outline btn-reset"
+          [disabled]="chaosService.isUpdating() || !chaosService.isAnyFaultActive()"
+          (click)="resetAll()">
+          ✓ Restaurar Todos os Serviços
+        </button>
+      </div>
+    </div>
+  }
+
+  <button
+    class="chaos-fab"
+    [class.fab-alert]="chaosService.isAnyFaultActive()"
+    (click)="toggleDrawer()">
+    <span class="fab-dot"></span>
+    <span>{{ chaosService.isAnyFaultActive() ? 'Falha Simulada Ativa' : 'Simular Resiliência' }}</span>
+  </button>
+</div>

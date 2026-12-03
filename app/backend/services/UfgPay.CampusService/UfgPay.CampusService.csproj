@@ -8,10 +8,12 @@
 
   <ItemGroup>
     <Protobuf Include="..\..\..\..\proto\campus_service.proto" GrpcServices="Server" Link="Protos\campus_service.proto" />
+    <Protobuf Include="..\..\..\..\proto\wallet_service.proto" GrpcServices="Client" Link="Protos\wallet_service.proto" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Grpc.AspNetCore" Version="2.67.0" />
+    <PackageReference Include="Grpc.Net.ClientFactory" Version="2.67.0" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" Version="9.0.2" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="9.0.2">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>

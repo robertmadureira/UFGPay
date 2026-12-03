@@ -4,12 +4,16 @@ package ufgpay.wallet;
 
 option csharp_namespace = "UfgPay.WalletService.Grpc";
 
-// Serviço gRPC de Gestão da Carteira e Operações Financeiras
+// Serviço gRPC de Gestão da Carteira, Extrato e Operações Financeiras
 service WalletGrpcService {
   rpc CreateAccount (CreateAccountRequest) returns (WalletOperationResponse);
   rpc GetBalance (GetBalanceRequest) returns (BalanceResponse);
   rpc DepositPix (DepositPixRequest) returns (WalletOperationResponse);
   rpc DebitBalance (DebitBalanceRequest) returns (WalletOperationResponse);
+  rpc RefundBalance (RefundBalanceRequest) returns (WalletOperationResponse);
+  rpc GetStatement (GetStatementRequest) returns (StatementResponse);
+  rpc SetChaosState (SetWalletChaosRequest) returns (WalletChaosResponse);
+  rpc GetChaosState (GetWalletChaosRequest) returns (WalletChaosResponse);
 }
 
 message CreateAccountRequest {
@@ -38,9 +42,44 @@ message DebitBalanceRequest {
   string descricao = 3;
 }
 
+message RefundBalanceRequest {
+  string user_id = 1;
+  int64 valor_centavos = 2;
+  string motivo = 3;
+}
+
 message WalletOperationResponse {
   bool sucesso = 1;
   string mensagem = 2;
   int64 novo_saldo_centavos = 3;
   string transacao_id = 4;
+}
+
+message GetStatementRequest {
+  string user_id = 1;
+  int32 limite = 2;
+}
+
+message StatementItemModel {
+  string id = 1;
+  string tipo = 2;
+  int64 valor_centavos = 3;
+  string descricao = 4;
+  string criado_em = 5;
+}
+
+message StatementResponse {
+  string user_id = 1;
+  int64 saldo_atual_centavos = 2;
+  repeated StatementItemModel transacoes = 3;
+}
+
+message SetWalletChaosRequest {
+  bool simulate_outage = 1;
+}
+
+message GetWalletChaosRequest {}
+
+message WalletChaosResponse {
+  bool simulate_outage = 1;
 }

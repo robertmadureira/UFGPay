@@ -17,9 +17,10 @@ export class CampusService {
   public readonly services = this._services.asReadonly();
   public readonly isLoading = signal<boolean>(false);
 
-  public loadServices(): Observable<CampusServiceItem[]> {
+  public loadServices(refresh = false): Observable<CampusServiceItem[]> {
     this.isLoading.set(true);
-    return this.http.get<CampusServiceItem[]>(`${this.API_URL}/services`).pipe(
+    const query = refresh ? '?refresh=true' : '';
+    return this.http.get<CampusServiceItem[]>(`${this.API_URL}/services${query}`).pipe(
       tap({
         next: (items) => {
           this._services.set(items);
@@ -33,7 +34,7 @@ export class CampusService {
   public checkout(payload: CheckoutRequestPayload): Observable<CheckoutResponsePayload> {
     return this.http.post<CheckoutResponsePayload>(`${this.API_URL}/checkout`, payload).pipe(
       tap(res => {
-        if (res.sucesso && res.novoSaldoCentavos !== undefined && res.novoSaldoReais !== undefined) {
+        if (res.novoSaldoCentavos !== undefined && res.novoSaldoReais !== undefined) {
           this.walletService.updateBalanceManually(res.novoSaldoCentavos, res.novoSaldoReais);
         }
       })
