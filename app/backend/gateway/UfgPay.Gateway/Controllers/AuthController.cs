@@ -138,7 +138,7 @@ public class AuthController : ControllerBase
                 Mensagem: "Usuário registrado e carteira criada com sucesso."
             ));
         }
-        catch (RpcException ex) when (ex.StatusCode is StatusCode.Unavailable or StatusCode.DeadlineExceeded)
+        catch (RpcException ex) when (ex.StatusCode is Grpc.Core.StatusCode.Unavailable or Grpc.Core.StatusCode.DeadlineExceeded)
         {
             throw; // Delega para ExceptionHandlingMiddleware retornar 503 Service Unavailable
         }

@@ -70,7 +70,7 @@ public class CampusController : ControllerBase
 
             return Ok(result);
         }
-        catch (RpcException ex) when (ex.StatusCode is StatusCode.Unavailable or StatusCode.DeadlineExceeded && cached != null)
+        catch (RpcException ex) when ((ex.StatusCode is Grpc.Core.StatusCode.Unavailable or Grpc.Core.StatusCode.DeadlineExceeded) && cached != null)
         {
             _logger.LogWarning(ex,
                 "[Degradação Graciosa] CampusService indisponível após tentativas de Retry, mas catálogo foi servido com sucesso pelo Cache Redis!");
